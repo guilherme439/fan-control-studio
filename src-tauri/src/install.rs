@@ -1,0 +1,270 @@
+//! Where fan-control is installed, and where it keeps its files.
+//!
+//! fan-control finds its own folders with the `directories` crate, as
+//! `ProjectDirs::from("io.github", "wiiznokes", "fan-control")`. Asking the same
+//! crate the same question gives the same answer, so the folders here are the
+//! ones fan-control reads, on every platform:
+//!
+//! | | configuration | cache |
+//! |---|---|---|
+//! | Windows | `%APPDATA%\wiiznokes\fan-control\config` | `%LOCALAPPDATA%\wiiznokes\fan-control\cache` |
+//! | Linux | `~/.config/fan-control` | `~/.cache/fan-control` |
+//! | Flatpak | `~/.var/app/<id>/config/fan-control` | `~/.var/app/<id>/cache/fan-control` |
+
+#[cfg(target_os = "linux")]
+use std::path::Path;
+use std::path::PathBuf;
+
+use serde::Serialize;
+
+pub const FLATPAK_ID: &str = "io.github.wiiznokes.fan-control";
+const QUALIFIER: &str = "io.github";
+const ORG: &str = "wiiznokes";
+const APP: &str = "fan-control";
+
+/// The fan-control version this editor was written against.
+pub const TESTED_VERSION: &str = "26.01";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub enum InstallKind {
+    /// The Windows installer from fan-control's releases, or winget.
+    Windows,
+    /// A Linux build on the `PATH` (a distribution package, AUR, or self-built).
+    Native,
+    /// The Flatpak from Flathub.
+    Flatpak,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Installation {
+    /// Stable across runs: the interface remembers the one last used.
+    pub id: String,
+    pub kind: InstallKind,
+    pub label: String,
+    /// The command that starts fan-control, if it was found.
+    pub launch: Option<Vec<String>>,
+    pub config_dir: PathBuf,
+    pub cache_dir: PathBuf,
+    pub version: Option<String>,
+    /// Whether fan-control has run here: its settings file exists.
+    pub has_settings: bool,
+}
+
+impl Installation {
+    fn new(kind: InstallKind, label: &str, launch: Option<Vec<String>>, config_dir: PathBuf, cache_dir: PathBuf, version: Option<String>) -> Self {
+        let has_settings = config_dir.join("settings.toml").is_file();
+        let id = match kind {
+            InstallKind::Windows => "windows",
+            InstallKind::Native => "native",
+            InstallKind::Flatpak => "flatpak",
+        };
+        Installation {
+            id: id.to_string(),
+            kind,
+            label: label.to_string(),
+            launch,
+            config_dir,
+            cache_dir,
+            version,
+            has_settings,
+        }
+    }
+
+    /// fan-control's cached copy of a configuration it had not saved when it
+    /// last closed. At startup it is loaded in place of the saved file.
+    pub fn cached_config(&self) -> PathBuf {
+        self.cache_dir.join("cached_config.toml")
+    }
+}
+
+/// Every installation found, the most likely one first: one that has been
+/// run (it has settings) before one that has not.
+pub fn detect() -> Vec<Installation> {
+    let mut found = Vec::new();
+
+    #[cfg(windows)]
+    {
+        if let Some(dirs) = project_dirs() {
+            let (exe, version) = windows_executable().unzip();
+            let launch = exe.map(|e| vec![e.to_string_lossy().into_owned()]);
+            let version = version.flatten();
+            let install = Installation::new(
+                InstallKind::Windows,
+                "fan-control",
+                launch,
+                dirs.config_dir().to_path_buf(),
+                dirs.cache_dir().to_path_buf(),
+                version,
+            );
+            if install.launch.is_some() || install.has_settings {
+                found.push(install);
+            }
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        if let Some(dirs) = project_dirs() {
+            let exe = find_on_path("fan-control");
+            let version = exe.as_deref().and_then(native_version);
+            let install = Installation::new(
+                InstallKind::Native,
+                "fan-control",
+                exe.map(|e| vec![e.to_string_lossy().into_owned()]),
+                dirs.config_dir().to_path_buf(),
+                dirs.cache_dir().to_path_buf(),
+                version,
+            );
+            if install.launch.is_some() || install.has_settings {
+                found.push(install);
+            }
+        }
+        if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+            let flatpak_installed = flatpak_app_dirs(&home).iter().any(|d| d.is_dir());
+            let base = home.join(".var/app").join(FLATPAK_ID);
+            let install = Installation::new(
+                InstallKind::Flatpak,
+                "fan-control (Flatpak)",
+                flatpak_installed.then(|| vec!["flatpak".into(), "run".into(), FLATPAK_ID.into()]),
+                base.join("config/fan-control"),
+                base.join("cache/fan-control"),
+                if flatpak_installed { flatpak_version() } else { None },
+            );
+            if install.launch.is_some() || install.has_settings {
+                found.push(install);
+            }
+        }
+    }
+
+    found.sort_by_key(|i| !i.has_settings);
+    found
+}
+
+fn project_dirs() -> Option<directories::ProjectDirs> {
+    directories::ProjectDirs::from(QUALIFIER, ORG, APP)
+}
+
+/// fan-control's installer registers itself under the uninstall keys, with
+/// its folder; winget runs the same installer.
+#[cfg(windows)]
+fn windows_executable() -> Option<(PathBuf, Option<String>)> {
+    use winreg::RegKey;
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+
+    const UNINSTALL: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
+    const UNINSTALL_WOW: &str = r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall";
+
+    for (root, path) in [
+        (HKEY_CURRENT_USER, UNINSTALL),
+        (HKEY_LOCAL_MACHINE, UNINSTALL),
+        (HKEY_LOCAL_MACHINE, UNINSTALL_WOW),
+    ] {
+        let Ok(key) = RegKey::predef(root).open_subkey(path) else {
+            continue;
+        };
+        for name in key.enum_keys().flatten() {
+            let Ok(entry) = key.open_subkey(&name) else {
+                continue;
+            };
+            let display: String = entry.get_value("DisplayName").unwrap_or_default();
+            if display.trim() != "fan-control" {
+                continue;
+            }
+            let location: String = entry.get_value("InstallLocation").unwrap_or_default();
+            let exe = PathBuf::from(location.trim().trim_matches('"')).join("fan-control.exe");
+            if exe.is_file() {
+                return Some((exe, entry.get_value("DisplayVersion").ok()));
+            }
+        }
+    }
+
+    // The installer's default folder, then the PATH.
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        let exe = PathBuf::from(local).join("fan-control").join("fan-control.exe");
+        if exe.is_file() {
+            return Some((exe, None));
+        }
+    }
+    find_on_path("fan-control.exe").map(|exe| (exe, None))
+}
+
+fn find_on_path(program: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .map(|dir| dir.join(program))
+        .find(|candidate| candidate.is_file())
+}
+
+#[cfg(target_os = "linux")]
+fn flatpak_app_dirs(home: &Path) -> [PathBuf; 2] {
+    [
+        home.join(".local/share/flatpak/app").join(FLATPAK_ID),
+        PathBuf::from("/var/lib/flatpak/app").join(FLATPAK_ID),
+    ]
+}
+
+/// `fan-control --version` prints `fan-control <version>-<commit>`.
+#[cfg(target_os = "linux")]
+fn native_version(exe: &Path) -> Option<String> {
+    let output = std::process::Command::new(exe).arg("--version").output().ok()?;
+    parse_version_output(&String::from_utf8_lossy(&output.stdout))
+}
+
+#[cfg(target_os = "linux")]
+fn flatpak_version() -> Option<String> {
+    let output = std::process::Command::new("flatpak").args(["info", FLATPAK_ID]).output().ok()?;
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("Version:").map(|v| v.trim().to_string()))
+        .filter(|v| !v.is_empty())
+}
+
+#[allow(dead_code)]
+fn parse_version_output(text: &str) -> Option<String> {
+    let word = text.split_whitespace().nth(1)?;
+    Some(word.split('-').next().unwrap_or(word).to_string())
+}
+
+/// Whether `version` is one this editor was tested with: the same release
+/// series, however it is spelled (`26.01`, `26.1.0`).
+pub fn is_tested_version(version: &str) -> bool {
+    fn parts(v: &str) -> Vec<u32> {
+        v.split(['.', '-']).filter_map(|p| p.parse().ok()).collect()
+    }
+    let (have, tested) = (parts(version), parts(TESTED_VERSION));
+    have.len() >= 2 && have[..2] == tested[..2]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_version_line() {
+        assert_eq!(parse_version_output("fan-control 26.1.0-abc1234\n").as_deref(), Some("26.1.0"));
+        assert_eq!(parse_version_output("fan-control 26.01\n").as_deref(), Some("26.01"));
+        assert_eq!(parse_version_output(""), None);
+    }
+
+    #[test]
+    fn recognises_the_tested_release_however_spelled() {
+        assert!(is_tested_version("26.01"));
+        assert!(is_tested_version("26.1.0"));
+        assert!(!is_tested_version("25.11.0"));
+        assert!(!is_tested_version("27.1"));
+        assert!(!is_tested_version("nonsense"));
+    }
+
+    #[test]
+    fn finds_the_same_folders_as_fan_control() {
+        let dirs = project_dirs().expect("a home folder");
+        let config = dirs.config_dir().to_string_lossy().replace('\\', "/");
+        #[cfg(windows)]
+        assert!(config.ends_with("wiiznokes/fan-control/config"), "{config}");
+        #[cfg(target_os = "linux")]
+        assert!(config.ends_with("/fan-control"), "{config}");
+    }
+}

@@ -1,0 +1,70 @@
+# How it works with fan-control
+
+Fan Curve Studio is a different window onto fan-control's own configuration. fan-control reads the sensors, computes every curve and drives every fan. Fan Curve Studio reads and writes the files fan-control reads, and starts and stops fan-control. It never touches the hardware itself.
+
+## Where fan-control keeps its files
+
+fan-control finds its folders with the `directories` crate. Fan Curve Studio asks that crate the same question, so both use the same folders:
+
+| | Configurations and settings | Cache |
+|---|---|---|
+| Windows | `%APPDATA%\wiiznokes\fan-control\config` | `%LOCALAPPDATA%\wiiznokes\fan-control\cache` |
+| Linux | `~/.config/fan-control` | `~/.cache/fan-control` |
+| Linux, Flatpak | `~/.var/app/io.github.wiiznokes.fan-control/config/fan-control` | `~/.var/app/io.github.wiiznokes.fan-control/cache/fan-control` |
+
+In the configuration folder:
+
+| File | What it is | Fan Curve Studio |
+|---|---|---|
+| `<name>.toml` | A configuration | Reads and writes it |
+| `settings.toml` | fan-control's settings, including `current_config`, the configuration it loads | Reads it; writes only `current_config`, and leaves the rest of the file as it was |
+| `hardware.toml` | The hardware fan-control lists with `--write-hardware` | Reads it |
+
+In the cache folder, `cached_config.toml` is fan-control's copy of unsaved changes from its own window, written when that window closes. Fan Curve Studio deletes it when it applies a configuration, for the reason below.
+
+Backups go to Fan Curve Studio's own data folder, never into fan-control's.
+
+## Finding fan-control
+
+| Install | How it is found | How it is run |
+|---|---|---|
+| Windows installer or winget | The installer's entry under *Apps* (the registry's uninstall keys), or `%LOCALAPPDATA%\fan-control` | `fan-control.exe` |
+| Linux package, AUR, or self-built | `fan-control` on the `PATH` | `fan-control` |
+| Flatpak | `io.github.wiiznokes.fan-control` installed for the user or the system | `flatpak run io.github.wiiznokes.fan-control` |
+
+If more than one is found, a list in the top bar picks which one to edit.
+
+## The hardware list
+
+Fan Curve Studio needs to know which fan outputs and sensors exist, and what fan-control calls them. It runs `fan-control --write-hardware`, which writes `hardware.toml` and exits. This works while fan-control is running and does not disturb it.
+
+## Applying a configuration
+
+fan-control reads its configuration once, when it starts, and has no way to reload it. So **Apply** does this, in this order:
+
+1. **Stop fan-control**, without asking it to quit. When fan-control quits normally, it compares its configuration in memory with the saved file. If they differ, which after an edit here they do, it writes its in-memory version to `cached_config.toml`. That cache takes priority over the saved file at the next start, so your edit would be ignored.
+2. **Set `current_config`** in `settings.toml` to the configuration being applied.
+3. **Delete `cached_config.toml`**, so the saved file is what loads.
+4. **Start fan-control again, the way it was started.** It uses the same program and the same arguments, so `--cli` stays `--cli`. A `-c` argument is pointed at the new configuration. A fan-control run by a systemd service is restarted with `systemctl` instead.
+
+When fan-control stops, the fans it drove are handed back. On Windows, fan-control's hardware helper returns them to the motherboard. On Linux, fan-control has no shutdown handler, so they stay at their last speed for the moment it takes to restart.
+
+## Administrator rights on Windows
+
+fan-control runs as administrator, because it needs those rights to reach the motherboard's fan controller. Fan Curve Studio needs the same rights to stop, start, or question fan-control. It asks for them once, when it opens, through the same manifest setting fan-control uses (`highestAvailable`). Everything it runs after that inherits them, so nothing prompts again.
+
+On Linux, fan-control runs as the user, and Fan Curve Studio needs no extra rights. The exception is a fan-control run as a system service: restarting that asks for a password through `pkexec`.
+
+## Keeping files valid
+
+Fan Curve Studio's configuration types mirror fan-control's own, key for key, so what it writes is what fan-control reads.
+
+- **Unknown keys are kept.** If a newer fan-control adds a setting, Fan Curve Studio keeps it and writes it back unchanged.
+- **Values fan-control would reject are refused.** Two checks catch them: one in the editor, and one again just before writing. Without these checks, fan-control would refuse the whole file and start with no configuration.
+- **Values fan-control would quietly change get a warning,** such as a speed above 100 %. They are saved as written.
+- **Writes are atomic.** The new file replaces the old one in a single step, so fan-control never sees a half-written file.
+- **Outside changes are noticed.** If the file changed since it was opened, saving asks before replacing it.
+
+## Compatibility
+
+Fan Curve Studio is written against fan-control 26.01's configuration format. fan-control's configuration files carry no version number, so Fan Curve Studio compares the installed fan-control's version with the one it was tested against, and says so when they differ.

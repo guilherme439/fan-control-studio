@@ -1,0 +1,71 @@
+# Building from source
+
+Fan Curve Studio is a [Tauri 2](https://v2.tauri.app) app:
+
+- **The interface** is in [Svelte 5](https://svelte.dev) and TypeScript, built with Vite.
+- **The backend** is in Rust. It reads and writes fan-control's files and runs fan-control.
+
+## Prerequisites
+
+- [Node.js](https://nodejs.org) LTS
+- [Rust](https://rustup.rs) 1.95 or newer
+- **Windows:** Visual Studio Build Tools, with *Desktop development with C++*. WebView2 comes with Windows 10 and 11.
+- **Linux (Debian, Ubuntu):**
+  ```sh
+  sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+  ```
+
+## Commands
+
+```sh
+npm install            # once
+npm run tauri dev      # run it, reloading the interface on changes
+npm test               # interface tests (Vitest)
+npm run check          # type checks (svelte-check, tsc)
+cd src-tauri && cargo test   # backend tests
+npm run tauri build    # installers, in src-tauri/target/release/bundle
+```
+
+A development build (`tauri dev`) runs without administrator rights. On Windows it asks for them for each action that needs them. A release build (`tauri build`) asks once, at launch; `src-tauri/build.rs` adds that manifest to release builds only.
+
+## Layout
+
+```
+src/                     the interface
+  App.svelte             the window
+  components/            panels, the curve chart, dialogs
+  lib/
+    types.ts             fan-control's configuration, as its files spell it
+    model.ts             operations that keep links between items whole
+    evaluate.ts          how fan-control computes each curve, for drawing
+    validate.ts          what fan-control would reject or change
+    hardware.ts          presenting fan-control's hardware list
+    studio.svelte.ts     the editor's state: open configuration, undo, saving
+    api.ts               calls to the backend
+src-tauri/               the backend
+  src/
+    config.rs            the configuration file, read and written
+    store.rs             configuration files: list, atomic writes, backups
+    settings.rs          settings.toml
+    hardware.rs          hardware.toml and --write-hardware
+    install.rs           finding fan-control and its folders
+    process.rs           finding, stopping and starting fan-control
+    apply.rs             applying a configuration
+    elevation.rs         administrator rights on Windows
+    lib.rs               the commands the interface calls
+docs/                    this documentation
+```
+
+## Principles
+
+- **fan-control decides; this draws.** Add no behavior fan-control does not have. When fan-control gains a feature, the types in `types.ts` and `config.rs` follow it.
+- **Match fan-control's own rules.** `evaluate.ts` follows fan-control's code, and its tests use fan-control's own expectations. `validate.ts` mirrors what fan-control does when it loads a file.
+- **Never lose a user's file.** Keep unknown keys, write atomically, back up, and detect changes made by other programs.
+
+## Testing against fan-control
+
+Unit tests cover the file format, the rules above, and the process handling that can be tested without fan-control. Before a release, also check by hand on each platform:
+
+1. A configuration saved here loads in fan-control's own window.
+2. **Apply** restarts fan-control with the new configuration, and the fans follow it.
+3. **Read hardware** lists the fan outputs and sensors fan-control's own window shows.
