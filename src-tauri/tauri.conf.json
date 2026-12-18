@@ -1,9 +1,9 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "Fan Curve Studio",
-  "mainBinaryName": "fan-curve-studio",
+  "productName": "Fan Control Studio",
+  "mainBinaryName": "fan-control-studio",
   "version": "0.1.0",
-  "identifier": "io.github.fancurvestudio",
+  "identifier": "io.github.guilherme439.fan-control-studio",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:1420",
@@ -13,7 +13,7 @@
   "app": {
     "windows": [
       {
-        "title": "Fan Curve Studio",
+        "title": "Fan Control Studio",
         "width": 1320,
         "height": 860,
         "minWidth": 980,

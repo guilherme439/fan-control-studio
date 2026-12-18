@@ -2,5 +2,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-  fan_curve_studio_lib::run();
+  fan_control_studio_lib::run();
 }

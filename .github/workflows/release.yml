@@ -46,7 +46,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: ${{ github.ref_name }}
-          releaseName: Fan Curve Studio ${{ github.ref_name }}
+          releaseName: Fan Control Studio ${{ github.ref_name }}
           releaseBody: See the assets below. Requires fan-control 26.01.
           releaseDraft: true
           prerelease: false

@@ -1,10 +1,10 @@
 # How it works with fan-control
 
-Fan Curve Studio is a different window onto fan-control's own configuration. fan-control reads the sensors, computes every curve and drives every fan. Fan Curve Studio reads and writes the files fan-control reads, and starts and stops fan-control. It never touches the hardware itself.
+Fan Control Studio is a different window onto fan-control's own configuration. fan-control reads the sensors, computes every curve and drives every fan. Fan Control Studio reads and writes the files fan-control reads, and starts and stops fan-control. It never touches the hardware itself.
 
 ## Where fan-control keeps its files
 
-fan-control finds its folders with the `directories` crate. Fan Curve Studio asks that crate the same question, so both use the same folders:
+fan-control finds its folders with the `directories` crate. Fan Control Studio asks that crate the same question, so both use the same folders:
 
 | | Configurations and settings | Cache |
 |---|---|---|
@@ -14,15 +14,15 @@ fan-control finds its folders with the `directories` crate. Fan Curve Studio ask
 
 In the configuration folder:
 
-| File | What it is | Fan Curve Studio |
+| File | What it is | Fan Control Studio |
 |---|---|---|
 | `<name>.toml` | A configuration | Reads and writes it |
 | `settings.toml` | fan-control's settings, including `current_config`, the configuration it loads | Reads it; writes only `current_config`, and leaves the rest of the file as it was |
 | `hardware.toml` | The hardware fan-control lists with `--write-hardware` | Reads it |
 
-In the cache folder, `cached_config.toml` is fan-control's copy of unsaved changes from its own window, written when that window closes. Fan Curve Studio deletes it when it applies a configuration, for the reason below.
+In the cache folder, `cached_config.toml` is fan-control's copy of unsaved changes from its own window, written when that window closes. Fan Control Studio deletes it when it applies a configuration, for the reason below.
 
-Backups go to Fan Curve Studio's own data folder, never into fan-control's.
+Backups go to Fan Control Studio's own data folder, never into fan-control's.
 
 ## Finding fan-control
 
@@ -36,7 +36,7 @@ If more than one is found, a list in the top bar picks which one to edit.
 
 ## The hardware list
 
-Fan Curve Studio needs to know which fan outputs and sensors exist, and what fan-control calls them. It runs `fan-control --write-hardware`, which writes `hardware.toml` and exits. This works while fan-control is running and does not disturb it.
+Fan Control Studio needs to know which fan outputs and sensors exist, and what fan-control calls them. It runs `fan-control --write-hardware`, which writes `hardware.toml` and exits. This works while fan-control is running and does not disturb it.
 
 ## Applying a configuration
 
@@ -51,15 +51,15 @@ When fan-control stops, the fans it drove are handed back. On Windows, fan-contr
 
 ## Administrator rights on Windows
 
-fan-control runs as administrator, because it needs those rights to reach the motherboard's fan controller. Fan Curve Studio needs the same rights to stop, start, or question fan-control. It asks for them once, when it opens, through the same manifest setting fan-control uses (`highestAvailable`). Everything it runs after that inherits them, so nothing prompts again.
+fan-control runs as administrator, because it needs those rights to reach the motherboard's fan controller. Fan Control Studio needs the same rights to stop, start, or question fan-control. It asks for them once, when it opens, through the same manifest setting fan-control uses (`highestAvailable`). Everything it runs after that inherits them, so nothing prompts again.
 
-On Linux, fan-control runs as the user, and Fan Curve Studio needs no extra rights. The exception is a fan-control run as a system service: restarting that asks for a password through `pkexec`.
+On Linux, fan-control runs as the user, and Fan Control Studio needs no extra rights. The exception is a fan-control run as a system service: restarting that asks for a password through `pkexec`.
 
 ## Keeping files valid
 
-Fan Curve Studio's configuration types mirror fan-control's own, key for key, so what it writes is what fan-control reads.
+Fan Control Studio's configuration types mirror fan-control's own, key for key, so what it writes is what fan-control reads.
 
-- **Unknown keys are kept.** If a newer fan-control adds a setting, Fan Curve Studio keeps it and writes it back unchanged.
+- **Unknown keys are kept.** If a newer fan-control adds a setting, Fan Control Studio keeps it and writes it back unchanged.
 - **Values fan-control would reject are refused.** Two checks catch them: one in the editor, and one again just before writing. Without these checks, fan-control would refuse the whole file and start with no configuration.
 - **Values fan-control would quietly change get a warning,** such as a speed above 100 %. They are saved as written.
 - **Writes are atomic.** The new file replaces the old one in a single step, so fan-control never sees a half-written file.
@@ -67,4 +67,4 @@ Fan Curve Studio's configuration types mirror fan-control's own, key for key, so
 
 ## Compatibility
 
-Fan Curve Studio is written against fan-control 26.01's configuration format. fan-control's configuration files carry no version number, so Fan Curve Studio compares the installed fan-control's version with the one it was tested against, and says so when they differ.
+Fan Control Studio is written against fan-control 26.01's configuration format. fan-control's configuration files carry no version number, so Fan Control Studio compares the installed fan-control's version with the one it was tested against, and says so when they differ.

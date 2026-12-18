@@ -1,4 +1,4 @@
-//! Fan Curve Studio: a graphical editor for fan-control's configurations.
+//! Fan Control Studio: a graphical editor for fan-control's configurations.
 //!
 //! This side does what a web page cannot: read and write fan-control's files,
 //! and run fan-control. Everything about fans and temperatures is
@@ -296,5 +296,5 @@ pub fn run() {
             open_url,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Fan Curve Studio");
+        .expect("error while running Fan Control Studio");
 }

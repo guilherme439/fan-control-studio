@@ -28,7 +28,7 @@
 <header class="bar">
   <div class="brand">
     <span class="logo"><Icon name="curve" size={17} stroke={2.2} /></span>
-    <span class="title">Fan Curve Studio</span>
+    <span class="title">Fan Control Studio</span>
   </div>
 
   {#if (studio.env?.installations.length ?? 0) > 1}

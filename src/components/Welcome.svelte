@@ -9,7 +9,7 @@
 <div class="welcome">
   <div class="card">
     <span class="logo"><Icon name="curve" size={30} stroke={2} /></span>
-    <h1>Fan Curve Studio</h1>
+    <h1>Fan Control Studio</h1>
     {#if studio.loadError}
       <p class="error">{studio.loadError}</p>
     {:else}

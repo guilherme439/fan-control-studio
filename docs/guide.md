@@ -1,6 +1,6 @@
-# Using Fan Curve Studio
+# Using Fan Control Studio
 
-Fan Curve Studio edits the configurations of [fan-control](https://github.com/wiiznokes/fan-control). This guide covers the window, editing curves, and applying the result. For what happens behind the scenes, see [How it works](how-it-works.md).
+Fan Control Studio edits the configurations of [fan-control](https://github.com/wiiznokes/fan-control). This guide covers the window, editing curves, and applying the result. For what happens behind the scenes, see [How it works](how-it-works.md).
 
 - [First start](#first-start)
 - [The window](#the-window)
@@ -17,7 +17,7 @@ Fan Curve Studio edits the configurations of [fan-control](https://github.com/wi
 ## First start
 
 1. Install fan-control and run it once, so it creates its folders.
-2. Open Fan Curve Studio. It finds fan-control on its own and opens the configuration fan-control is using.
+2. Open Fan Control Studio. It finds fan-control on its own and opens the configuration fan-control is using.
 3. The first time, it has no list of your hardware. Click **Read hardware**, and fan-control lists your fan outputs and temperature sensors. Do it again after changing hardware.
 
 If fan-control is not found, the window says so, with a **Look again** button for after you install it.
@@ -96,7 +96,7 @@ fan-control reads its configuration only when it starts. So there are two steps:
 
 If fan-control is not running, Apply makes the configuration the one fan-control loads next time, and offers to start fan-control.
 
-Before every save, Fan Curve Studio keeps a copy of the file it replaces: the last 20 versions of each configuration. Open the folder from the **⋮** menu next to the configuration name.
+Before every save, Fan Control Studio keeps a copy of the file it replaces: the last 20 versions of each configuration. Open the folder from the **⋮** menu next to the configuration name.
 
 ## Configurations
 
@@ -110,7 +110,7 @@ The **⋮** menu next to the configuration name can:
 
 In the configuration list, **in use** marks the one fan-control loads.
 
-These are the same configurations fan-control's own window shows, and either app can edit them. If a file changes outside Fan Curve Studio while you edit it, saving asks whether to replace it or keep the other version.
+These are the same configurations fan-control's own window shows, and either app can edit them. If a file changes outside Fan Control Studio while you edit it, saving asks whether to replace it or keep the other version.
 
 ## Using the same curves on Windows and Linux
 
@@ -119,14 +119,14 @@ fan-control identifies the same fan or sensor differently on each system. On Win
 To use a configuration on the other system:
 
 1. Copy its file into fan-control's configuration folder there (see [where fan-control keeps its files](how-it-works.md#where-fan-control-keeps-its-files)).
-2. Open it in Fan Curve Studio.
+2. Open it in Fan Control Studio.
 3. For each fan and sensor marked **not on this computer**, pick the matching hardware in its **Output** or sensor list.
 
 The curves, names and links carry over as they are.
 
 ## Warnings
 
-Fan Curve Studio warns, next to the item, about anything fan-control would not run as written:
+Fan Control Studio warns, next to the item, about anything fan-control would not run as written:
 
 - **Red** (an error): fan-control could not load the file at all, and would start with no configuration. Save is blocked until it is fixed.
 - **Orange** (a warning): fan-control loads the file but ignores or changes something. For example, a link to a temperature that no longer exists, or two curve points at the same temperature.

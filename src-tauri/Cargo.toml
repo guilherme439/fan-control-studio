@@ -1,5 +1,5 @@
 [package]
-name = "fan-curve-studio"
+name = "fan-control-studio"
 version = "0.1.0"
 description = "Edit fan-control configurations with curve graphs"
 edition = "2024"
@@ -9,7 +9,7 @@ rust-version = "1.95"
 publish = false
 
 [lib]
-name = "fan_curve_studio_lib"
+name = "fan_control_studio_lib"
 crate-type = ["rlib"]
 
 [build-dependencies]

@@ -433,6 +433,6 @@ mod tests {
         assert!(is_fan_control("fan-control.exe"));
         assert!(is_fan_control("FAN-CONTROL.EXE"));
         assert!(!is_fan_control("LibreHardwareMonitorWrapper.exe"));
-        assert!(!is_fan_control("fan-curve-studio.exe"));
+        assert!(!is_fan_control("fan-control-studio.exe"));
     }
 }

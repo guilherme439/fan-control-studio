@@ -14,7 +14,7 @@ export interface Toast {
 }
 
 const HISTORY_LIMIT = 200
-const LAST_INSTALL_KEY = 'fan-curve-studio.installation'
+const LAST_INSTALL_KEY = 'fan-control-studio.installation'
 
 /** A configuration name fan-control can use as a file name. */
 export function configNameProblem(name: string, taken: string[]): string | null {

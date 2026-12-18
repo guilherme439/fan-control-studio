@@ -1,6 +1,6 @@
 # Building from source
 
-Fan Curve Studio is a [Tauri 2](https://v2.tauri.app) app:
+Fan Control Studio is a [Tauri 2](https://v2.tauri.app) app:
 
 - **The interface** is in [Svelte 5](https://svelte.dev) and TypeScript, built with Vite.
 - **The backend** is in Rust. It reads and writes fan-control's files and runs fan-control.
