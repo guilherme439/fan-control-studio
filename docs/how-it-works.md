@@ -51,7 +51,17 @@ When fan-control stops, the fans it drove are handed back. On Windows, fan-contr
 
 ## Administrator rights on Windows
 
-fan-control runs as administrator, because it needs those rights to reach the motherboard's fan controller. Fan Control Studio needs the same rights to stop, start, or question fan-control. It asks for them once, when it opens, through the same manifest setting fan-control uses (`highestAvailable`). Everything it runs after that inherits them, so nothing prompts again.
+fan-control runs as administrator, because it needs those rights to reach the motherboard's fan controller. So stopping it, starting it and asking it for the hardware list need the same rights.
+
+Fan Control Studio's window does not run as administrator. Windows keeps an administrator's window apart from your other programs: keys typed into it never reach them, so Print Screen would not open the Snipping Tool, and files could not be dragged into it from Explorer. Instead:
+
+- **When the window opens, it starts a helper** with administrator rights. This is the one permission prompt. The helper is the same program, started without a window.
+- **The helper does three things only:** apply a configuration, start fan-control, and read the hardware list. Everything else, such as editing and saving configurations, happens in the window with your own rights.
+- **The two talk over a private channel** (a named pipe). Only your account can open it, only from this computer, and only one program at a time. The window accepts only the helper it started, and the helper serves only the window that started it.
+- **The helper never runs a command it is sent.** A request names the fan-control installation; the helper finds fan-control's program itself.
+- **The helper ends when the window closes.** fan-control keeps running.
+
+If you decline the prompt, the window still opens; the first action that needs the helper asks again. On a standard (non-administrator) account, fan-control runs with your own rights, so there is no helper and no prompt.
 
 On Linux, fan-control runs as the user, and Fan Control Studio needs no extra rights. The exception is a fan-control run as a system service: restarting that asks for a password through `pkexec`.
 

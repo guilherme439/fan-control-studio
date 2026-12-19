@@ -161,7 +161,7 @@ Banners at the top cover fan-control itself:
 
 ## Troubleshooting
 
-**Every action asks for administrator permission.** That happens with a build made for development. The released version asks once, when it opens.
+**Windows asks for administrator permission when Fan Control Studio opens.** That starts a small helper that can restart fan-control, which runs as administrator. The window itself runs with your normal rights. If you decline, the first **Apply**, **Start** or **Read hardware** asks again. See [Administrator rights on Windows](how-it-works.md#administrator-rights-on-windows).
 
 **Read hardware does nothing, or fails.** On Windows, fan-control needs the PawnIO driver and the .NET 10 runtime to see motherboard fans. Install them as fan-control's README describes. Without them, only the CPU and GPU show up.
 

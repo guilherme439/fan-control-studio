@@ -26,7 +26,7 @@ cd src-tauri && cargo test   # backend tests
 npm run tauri build    # installers, in src-tauri/target/release/bundle
 ```
 
-A development build (`tauri dev`) runs without administrator rights. On Windows it asks for them for each action that needs them. A release build (`tauri build`) asks once, at launch; `src-tauri/build.rs` adds that manifest to release builds only.
+Both builds run the window with the user's rights. On Windows, for an administrator's account, the window starts a helper with administrator rights at launch: the same program, started with `--privileged-helper`, through one permission prompt. See `src-tauri/src/helper.rs`. `cargo test` runs the helper end to end without the prompt (`src-tauri/tests/helper.rs`).
 
 ## Layout
 
@@ -52,8 +52,11 @@ src-tauri/               the backend
     install.rs           finding fan-control and its folders
     process.rs           finding, stopping and starting fan-control
     apply.rs             applying a configuration
+    privileged.rs        the work that needs fan-control's rights, as requests
+    helper.rs            the administrator helper on Windows, and its pipe
     elevation.rs         administrator rights on Windows
     lib.rs               the commands the interface calls
+  tests/helper.rs        the helper, end to end
 docs/                    this documentation
 ```
 

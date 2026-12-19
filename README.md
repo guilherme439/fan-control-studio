@@ -25,7 +25,7 @@ A graphical editor for [fan-control](https://github.com/wiiznokes/fan-control) c
 1. Install [fan-control](https://github.com/wiiznokes/fan-control) 26.01 and run it once.
 2. Download Fan Control Studio from the [releases](../../releases): the `-setup.exe` for Windows, or the `.AppImage`, `.deb` or `.rpm` for Linux.
 
-On Windows it asks for administrator rights when it opens, as fan-control does. It needs them to restart fan-control and to ask it for your hardware list.
+On Windows it asks for administrator rights once, when it opens, for a small helper that restarts fan-control and asks it for your hardware list. The window itself runs with your normal rights.
 
 ## How it works
 
