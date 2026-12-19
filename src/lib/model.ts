@@ -224,6 +224,13 @@ export function addControl(config: Config, output: HardwareItem): NodeRef {
   return { kind: 'Control', index: config.Control.length - 1 }
 }
 
+/** Moves the fan at `from` to position `to` in the list, which is the order
+ * fan-control's file and this editor show them in. */
+export function moveControl(config: Config, from: number, to: number) {
+  const [control] = config.Control.splice(from, 1)
+  config.Control.splice(to, 0, control)
+}
+
 /** A starting configuration: every fan output listed and left alone, and
  * every fan speed sensor, for fan-control's own window to show. */
 export function configFromHardware(hardware: HardwareList | null | undefined): Config {

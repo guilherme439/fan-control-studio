@@ -8,6 +8,7 @@ import {
   duplicateBehavior,
   emptyConfig,
   findByName,
+  moveControl,
   removeNode,
   renameNode,
   tempForSensor,
@@ -255,5 +256,15 @@ describe('hardware', () => {
     const config = sample()
     const ref = addControl(config, hardware.Control[1])
     expect(config.Control[ref.index]).toEqual({ name: 'GPU Fan', id: '/gpu-amd/5/control/0', active: true })
+  })
+
+  it('moves a fan to another place in the list, down or up', () => {
+    const config = sample()
+    config.Control.push({ name: 'Rear Fan', id: '/lpc/nct6687d/0/control/1', active: true })
+
+    moveControl(config, 0, 2)
+    expect(config.Control.map((c) => c.name)).toEqual(['System Fan #1', 'Rear Fan', 'CPU Fan'])
+    moveControl(config, 2, 0)
+    expect(config.Control.map((c) => c.name)).toEqual(['CPU Fan', 'System Fan #1', 'Rear Fan'])
   })
 })

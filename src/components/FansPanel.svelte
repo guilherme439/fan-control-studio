@@ -4,7 +4,8 @@
 
   import { curveColors } from '../lib/curveColors.svelte'
   import { deviceOf, groupByDevice, shortName } from '../lib/hardware'
-  import { BEHAVIOR_LABELS, addControl, behaviors, emptyConfig, newBehavior, removeNode, uniqueName } from '../lib/model'
+  import { tick } from 'svelte'
+  import { BEHAVIOR_LABELS, addControl, behaviors, emptyConfig, moveControl, newBehavior, removeNode, uniqueName } from '../lib/model'
   import { revealAs } from '../lib/reveal.svelte'
   import { studio } from '../lib/studio.svelte'
   import type { Control } from '../lib/types'
@@ -72,6 +73,49 @@
     return `${shortName(output)} · ${deviceOf(output)}`
   }
 
+  let list = $state<HTMLUListElement>()
+  /** The fan being dragged to another place, by its place in the list. */
+  let moving = $state<number | null>(null)
+
+  function startMove(e: PointerEvent, index: number) {
+    if (e.button !== 0) return
+    e.preventDefault()
+    ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+    moving = index
+    studio.beginGesture()
+  }
+
+  /** Puts the dragged fan after every other fan whose middle is above the pointer. */
+  function followPointer(e: PointerEvent) {
+    if (moving === null || !list || !studio.config) return
+    const cards = [...list.children] as HTMLElement[]
+    const to = cards.filter((card, i) => i !== moving && e.clientY > middleOf(card)).length
+    if (to === moving) return
+    moveControl(studio.config, moving, to)
+    moving = to
+  }
+
+  function endMove() {
+    if (moving === null) return
+    moving = null
+    studio.endGesture()
+  }
+
+  function middleOf(card: HTMLElement): number {
+    const box = card.getBoundingClientRect()
+    return box.top + box.height / 2
+  }
+
+  /** The arrow keys move a fan one place up or down. */
+  async function moveByKey(e: KeyboardEvent, index: number) {
+    const to = e.key === 'ArrowUp' ? index - 1 : e.key === 'ArrowDown' ? index + 1 : null
+    if (to === null || to < 0 || to >= config.Control.length) return
+    e.preventDefault()
+    studio.edit((c) => moveControl(c, index, to))
+    await tick()
+    list?.querySelectorAll<HTMLElement>('.grip')[to]?.focus()
+  }
+
   function remove(index: number) {
     const name = config.Control[index].name
     studio.edit((c) => removeNode(c, { kind: 'Control', index }))
@@ -97,12 +141,24 @@
     </p>
   {/if}
 
-  <ul>
+  <ul bind:this={list}>
     {#each config.Control as control, index (index)}
       {@const color = control.input ? curveColors.colorOf(control.input) : undefined}
       {@const issues = issuesFor(studio.issues, 'Control', index)}
-      <li class="fan" class:off={!control.active} {@attach revealAs('fan', control.name)}>
+      <li class="fan" class:off={!control.active} class:moving={moving === index} {@attach revealAs('fan', control.name)}>
         <div class="top">
+          <button
+            class="grip"
+            aria-label="Move {control.name}"
+            title="Drag to reorder"
+            onpointerdown={(e) => startMove(e, index)}
+            onpointermove={followPointer}
+            onpointerup={endMove}
+            onpointercancel={endMove}
+            onkeydown={(e) => moveByKey(e, index)}
+          >
+            <Icon name="grip" size={14} stroke={2.6} />
+          </button>
           {#if color && control.input}
             <ColorDot curve={control.input} {color} />
           {:else}
@@ -192,13 +248,45 @@
     list-style: none;
   }
   .fan {
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: 6px;
-    padding: 10px 12px;
+    padding: 10px 12px 10px 18px;
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--surface);
+  }
+  .fan.moving {
+    border-color: var(--accent);
+    box-shadow: var(--shadow);
+  }
+  /* The handle sits in the card's left margin, seen when the card is hovered. */
+  .grip {
+    position: absolute;
+    top: 10px;
+    left: 2px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    height: 28px;
+    padding: 0;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--muted);
+    cursor: grab;
+    opacity: 0;
+    touch-action: none;
+  }
+  .fan:hover .grip,
+  .fan.moving .grip,
+  .grip:focus-visible {
+    opacity: 1;
+  }
+  .fan.moving .grip {
+    cursor: grabbing;
   }
   .fan.off .top :global(.name) {
     color: var(--muted);
