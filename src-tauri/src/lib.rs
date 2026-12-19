@@ -207,12 +207,36 @@ async fn start_fan_control(window: WebviewWindow, state: State<'_, AppState>, in
 async fn refresh_hardware(window: WebviewWindow, state: State<'_, AppState>, install_id: String) -> Result<hardware::HardwareList> {
     let install = find_install(&state, &install_id)?;
     let privileged = Privileged::new(&state, &window);
+    blocking(move || hardware_list(&install, &privileged)).await
+}
+
+/// [`refresh_hardware`], as the window opens. Returns nothing when
+/// fan-control's program was not found, or when listing would need a
+/// permission prompt because the one at launch was declined.
+#[tauri::command]
+async fn refresh_hardware_at_launch(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    install_id: String,
+) -> Result<Option<hardware::HardwareList>> {
+    let install = find_install(&state, &install_id)?;
+    if install.launch.is_none() {
+        return Ok(None);
+    }
+    let privileged = Privileged::new(&state, &window);
     blocking(move || {
-        hardware::refresh_with(&install.config_dir, || {
-            privileged.run(Request::WriteHardware { install: install.id.clone() }).map(|_| ())
-        })
+        if !privileged.is_ready() {
+            return Ok(None);
+        }
+        hardware_list(&install, &privileged).map(Some)
     })
     .await
+}
+
+fn hardware_list(install: &Installation, privileged: &Privileged) -> Result<hardware::HardwareList> {
+    hardware::refresh_with(&install.config_dir, || {
+        privileged.run(Request::WriteHardware { install: install.id.clone() }).map(|_| ())
+    })
 }
 
 /// Work that needs fan-control's rights, with what it needs to run off the
@@ -239,6 +263,16 @@ impl Privileged {
             Runner::Here => privileged::perform(&request, |id| privileged::find_in(&self.installations, id), &privileged::System),
             #[cfg(windows)]
             Runner::Helper(helper) => helper.run(&request, self.owner),
+        }
+    }
+
+    /// Whether work can run without a permission prompt. Waits for a prompt
+    /// already showing, such as the one at launch.
+    fn is_ready(&self) -> bool {
+        match &self.runner {
+            Runner::Here => true,
+            #[cfg(windows)]
+            Runner::Helper(helper) => helper.is_running(),
         }
     }
 }
@@ -396,6 +430,7 @@ pub fn run() {
             apply_config,
             start_fan_control,
             refresh_hardware,
+            refresh_hardware_at_launch,
             create_cache_dir,
             clear_cached_config,
             open_folder,

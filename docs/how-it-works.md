@@ -38,6 +38,8 @@ If more than one is found, a list in the top bar picks which one to edit.
 
 Fan Control Studio needs to know which fan outputs and sensors exist, and what fan-control calls them. It runs `fan-control --write-hardware`, which writes `hardware.toml` and exits. This works while fan-control is running and does not disturb it.
 
+It does this once when the window opens, and again on **Read hardware**. On Windows, the run at launch is skipped when the administrator prompt was declined, so declining never brings a second prompt right away.
+
 ## Applying a configuration
 
 fan-control reads its configuration once, when it starts, and has no way to reload it. So **Apply** does this, in this order:

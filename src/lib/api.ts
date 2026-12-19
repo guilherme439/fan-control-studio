@@ -27,6 +27,7 @@ export const api = {
     invoke<ApplyOutcome>('apply_config', { installId, name, start }),
   startFanControl: (installId: string) => invoke<void>('start_fan_control', { installId }),
   refreshHardware: (installId: string) => invoke<HardwareList>('refresh_hardware', { installId }),
+  refreshHardwareAtLaunch: (installId: string) => invoke<HardwareList | null>('refresh_hardware_at_launch', { installId }),
   createCacheDir: (installId: string) => invoke<void>('create_cache_dir', { installId }),
   clearCachedConfig: (installId: string) => invoke<void>('clear_cached_config', { installId }),
   openFolder: (installId: string, which: 'config' | 'backups') => invoke<void>('open_folder', { installId, which }),

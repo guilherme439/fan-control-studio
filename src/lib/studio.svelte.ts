@@ -74,10 +74,21 @@ class Studio {
       const remembered = localStorage.getItem(LAST_INSTALL_KEY)
       const installs = this.env.installations
       this.installId = installs.find((i) => i.id === remembered)?.id ?? installs[0]?.id ?? null
-      if (this.installId) await this.loadInstall()
+      if (!this.installId) return
+      await this.loadInstall()
+      void this.refreshHardwareAtLaunch()
     } catch (e) {
       this.loadError = errorMessage(e)
     }
+  }
+
+  /** Has fan-control list the hardware once, as the window opens: the list
+   * it wrote last may be older than the computer's hardware. */
+  private async refreshHardwareAtLaunch() {
+    await this.run('Asking fan-control for the hardware list', async () => {
+      const list = await api.refreshHardwareAtLaunch(this.installId!)
+      if (list && this.info) this.info.hardware = list
+    })
   }
 
   /** Looks for fan-control again, as after installing it. */

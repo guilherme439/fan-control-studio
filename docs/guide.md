@@ -18,7 +18,7 @@ Fan Control Studio edits the configurations of [fan-control](https://github.com/
 
 1. Install fan-control and run it once, so it creates its folders.
 2. Open Fan Control Studio. It finds fan-control on its own and opens the configuration fan-control is using.
-3. The first time, it has no list of your hardware. Click **Read hardware**, and fan-control lists your fan outputs and temperature sensors. Do it again after changing hardware.
+3. It asks fan-control for a list of your fan outputs and temperature sensors. It does this each time it opens, so the list follows hardware and driver changes.
 
 If fan-control is not found, the window says so, with a **Look again** button for after you install it.
 
@@ -125,7 +125,7 @@ The **⋮** menu next to the configuration name can:
 - **Duplicate**: copies the open configuration, including changes you have not saved.
 - **Rename**: if fan-control uses this configuration, it keeps using it under the new name.
 - **Delete**: a backup is kept.
-- **Read hardware from fan-control**: lists your fans and sensors again.
+- **Read hardware from fan-control**: lists your fans and sensors again, as happens each time the window opens.
 
 In the configuration list, **in use** marks the one fan-control loads.
 

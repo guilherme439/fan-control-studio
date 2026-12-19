@@ -170,6 +170,11 @@ impl Helper {
         Ok(())
     }
 
+    /// Whether the helper is running. Waits for a start under way.
+    pub fn is_running(&self) -> bool {
+        self.connection.lock().unwrap().is_some()
+    }
+
     /// Has the helper perform `request`, starting it first if need be.
     pub fn run(&self, request: &Request, owner: Option<isize>) -> Result<Value> {
         let mut connection = self.connection.lock().unwrap();
