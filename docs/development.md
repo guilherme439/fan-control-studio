@@ -17,14 +17,16 @@ Fan Control Studio is a [Tauri 2](https://v2.tauri.app) app:
 
 ## Commands
 
-```sh
-npm install            # once
-npm run tauri dev      # run it, reloading the interface on changes
-npm test               # interface tests (Vitest)
-npm run check          # type checks (svelte-check, tsc)
-cd src-tauri && cargo test   # backend tests
-npm run tauri build    # installers, in src-tauri/target/release/bundle
-```
+The same commands work on Windows and Linux. Run `npm install` once first.
+
+| Command | What it does |
+|---|---|
+| `npm start` | Runs the app, reloading the interface on changes |
+| `npm test` | Interface tests (Vitest) |
+| `npm run test:backend` | Backend tests (`cargo test`) |
+| `npm run check` | Type checks (svelte-check, tsc) |
+| `npm run test:all` | Type checks, then both test suites: what CI runs, minus the build |
+| `npm run bundle` | Installers, in `src-tauri/target/release/bundle` |
 
 Both builds run the window with the user's rights. On Windows, for an administrator's account, the window starts a helper with administrator rights at launch: the same program, started with `--privileged-helper`, through one permission prompt. See `src-tauri/src/helper.rs`. `cargo test` runs the helper end to end without the prompt (`src-tauri/tests/helper.rs`).
 
