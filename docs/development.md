@@ -33,13 +33,14 @@ A development build (`tauri dev`) runs without administrator rights. On Windows 
 ```
 src/                     the interface
   App.svelte             the window
-  components/            panels, the curve chart, dialogs
+  components/            the two tabs' panels, the curve chart, pickers, dialogs
   lib/
     types.ts             fan-control's configuration, as its files spell it
     model.ts             operations that keep links between items whole
     evaluate.ts          how fan-control computes each curve, for drawing
     validate.ts          what fan-control would reject or change
     hardware.ts          presenting fan-control's hardware list
+    temperatures.ts      temperatures and sensors, as the pickers list them
     studio.svelte.ts     the editor's state: open configuration, undo, saving
     api.ts               calls to the backend
 src-tauri/               the backend
@@ -69,3 +70,9 @@ Unit tests cover the file format, the rules above, and the process handling that
 1. A configuration saved here loads in fan-control's own window.
 2. **Apply** restarts fan-control with the new configuration, and the fans follow it.
 3. **Read hardware** lists the fan outputs and sensors fan-control's own window shows.
+
+## Supporting a new fan-control version
+
+1. Read what changed in fan-control's configuration format and loading rules, and follow it in `types.ts`, `config.rs`, `evaluate.ts` and `validate.ts`.
+2. Set `TESTED_VERSION` in `src-tauri/src/install.rs`; the warning banner compares against it.
+3. Add a row to the **Supported versions** table in the README.

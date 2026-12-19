@@ -10,12 +10,12 @@ A graphical editor for [fan-control](https://github.com/wiiznokes/fan-control) c
 
 </div>
 
-![Fan Control Studio: fans on the left, each following a curve drawn on a graph on the right](docs/images/screenshot.png)
+![Fan Control Studio: fans on the left, each using a curve drawn on a graph on the right](docs/images/screenshot.png)
 
 ## What it does
 
 - **Every curve is a graph.** Drag points to shape it, double-click to add one, and hover to read the speed at any temperature.
-- **See what drives each fan.** Every fan shows the curve it follows, and every curve shows the fans that follow it.
+- **See what drives each fan.** Every fan shows the curve it uses, and every curve shows the temperature it follows and the fans that use it.
 - **Use the same parts as fan-control.** Curves, linear curves, two-speed curves, fixed speeds, and combined temperatures such as "the hottest of CPU and GPU" are all fan-control's own building blocks, drawn instead of boxed.
 - **Apply in one click.** It saves the configuration and restarts fan-control with it.
 - **Your files stay safe.** It keeps a backup before every save and has undo and redo. It also warns you about anything fan-control would reject or quietly change.
@@ -40,6 +40,14 @@ Fan Control Studio never reads a sensor or drives a fan; fan-control still does 
 - [Using Fan Control Studio](docs/guide.md)
 - [How it works with fan-control](docs/how-it-works.md)
 - [Building from source](docs/development.md)
+
+## Supported versions
+
+Each release is made and tested for one version of fan-control. With another version, it shows a warning; check the result in fan-control's own window.
+
+| Fan Control Studio | fan-control |
+|---|---|
+| 0.1.0 | 26.01 |
 
 ## License
 
