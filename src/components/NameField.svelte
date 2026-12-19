@@ -31,7 +31,8 @@
   class="name"
   class:strong
   aria-label={label}
-  title={label}
+  title={value}
+  data-tip-overflow
   spellcheck="false"
   bind:value={draft}
   onblur={commit}

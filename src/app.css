@@ -285,6 +285,26 @@ input.field[type='number']::-webkit-outer-spin-button {
   color: var(--danger);
 }
 
+/* Hover text, from lib/tooltips.ts. */
+.tooltip {
+  position: fixed;
+  z-index: 70;
+  max-width: 320px;
+  padding: 3px 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.35;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 80ms ease-out;
+}
+.tooltip.shown {
+  opacity: 1;
+}
+
 /* An item brought into view by studio.reveal. */
 .revealed {
   animation: revealed 1.6s ease-out;
