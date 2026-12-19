@@ -2,8 +2,8 @@
 //! starts or stops fan-control, which runs as administrator there.
 //!
 //! It is described as [`Request`]s, so the same work can run in this process
-//! when the process has the rights it needs, or be handed to a process that
-//! has them.
+//! when the process has the rights it needs, or be handed to the
+//! administrator helper (`helper`) that has them.
 
 use std::time::Duration;
 
@@ -31,6 +31,40 @@ pub enum Request {
     WriteHardware { install: String },
 }
 
+/// The answer to a request, as it travels back: `{"ok": result}` or
+/// `{"err": {"kind", "message"}}`, the error as the interface would see it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Response {
+    Ok(Value),
+    Err(RemoteError),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RemoteError {
+    pub kind: String,
+    pub message: String,
+}
+
+impl Response {
+    pub fn from_result(result: Result<Value>) -> Self {
+        match result {
+            Ok(value) => Response::Ok(value),
+            Err(error) => Response::Err(RemoteError {
+                kind: error.kind().to_string(),
+                message: error.to_string(),
+            }),
+        }
+    }
+
+    pub fn into_result(self) -> Result<Value> {
+        match self {
+            Response::Ok(value) => Ok(value),
+            Response::Err(RemoteError { kind, message }) => Err(Error::Remote { kind, message }),
+        }
+    }
+}
+
 /// How long fan-control gets to list the hardware.
 const WRITE_HARDWARE_TIMEOUT: Duration = Duration::from_secs(90);
 
@@ -42,24 +76,21 @@ pub trait Operations {
     fn write_hardware(&self, install: &Installation) -> Result<()>;
 }
 
-/// The operations, done for real.
-pub struct System {
-    /// The window a permission prompt belongs to.
-    pub owner: Option<isize>,
-}
+/// The operations, done for real, with this process's rights.
+pub struct System;
 
 impl Operations for System {
     fn apply(&self, install: &Installation, config: &str, start: bool) -> Result<ApplyOutcome> {
-        apply::apply(install, config, start, self.owner)
+        apply::apply(install, config, start)
     }
 
     fn start(&self, install: &Installation) -> Result<()> {
         let command = install.launch.as_deref().ok_or_else(|| Error::msg("fan-control was not found"))?;
-        process::spawn_detached(command, self.owner)
+        process::spawn_detached(command)
     }
 
     fn write_hardware(&self, install: &Installation) -> Result<()> {
-        process::run_and_wait(install, &["--write-hardware"], self.owner, WRITE_HARDWARE_TIMEOUT)
+        process::run_and_wait(install, &["--write-hardware"], WRITE_HARDWARE_TIMEOUT)
     }
 }
 
@@ -153,6 +184,20 @@ mod tests {
         ] {
             assert!(serde_json::from_value::<Request>(unknown.clone()).is_err(), "{unknown}");
         }
+    }
+
+    #[test]
+    fn answers_travel_back_with_the_error_as_the_interface_sees_it() {
+        let ok = Response::from_result(Ok(serde_json::json!({ "started": true })));
+        assert_eq!(serde_json::to_value(&ok).unwrap(), serde_json::json!({ "ok": { "started": true } }));
+
+        let cancelled = Response::from_result(Err(Error::ElevationCancelled));
+        let json = serde_json::to_value(&cancelled).unwrap();
+        assert_eq!(json["err"]["kind"], "elevationCancelled");
+
+        let back: Response = serde_json::from_value(json).unwrap();
+        let error = back.into_result().unwrap_err();
+        assert_eq!(serde_json::to_value(&error).unwrap(), serde_json::to_value(Error::ElevationCancelled).unwrap());
     }
 
     #[test]

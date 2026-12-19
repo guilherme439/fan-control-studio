@@ -2,21 +2,31 @@
 //!
 //! fan-control runs as administrator (its manifest asks for the highest
 //! rights available), so starting it, asking it for the hardware list or
-//! stopping it needs them too. A release build of this editor asks once, at
-//! launch, through its own manifest; everything it starts inherits the rights
-//! and nothing prompts again. A development build runs without them and asks
-//! per action, through [`run_elevated`].
+//! stopping it needs them too. This editor's window runs with the user's
+//! rights; for an administrator's account it starts a helper with
+//! [`start_elevated`], through one permission prompt (see `helper`).
 //!
 //! Linux needs none of this: fan-control runs as the user there.
 
 #[cfg(windows)]
 pub use windows_impl::*;
 
+/// What rights this program runs with, and whether a prompt can raise them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rights {
+    /// All it will get: a standard account (whose fan-control runs with the
+    /// same rights), or a program already running as administrator.
+    Full,
+    /// An administrator's account running with a user's rights, as Windows
+    /// starts programs: the permission prompt raises them without a password.
+    Limited,
+}
+
+/// Only Windows has a split between the user's rights and administrator
+/// rights that a prompt bridges; on Linux nothing here asks for root.
 #[cfg(not(windows))]
-pub fn is_elevated() -> bool {
-    // Only Windows has a split between the user's rights and administrator
-    // rights that a prompt bridges; on Linux nothing here asks for root.
-    true
+pub fn rights() -> Rights {
+    Rights::Full
 }
 
 /// Joins arguments into one Windows command line, quoting as the C runtime
@@ -59,41 +69,80 @@ mod windows_impl {
     use std::time::Duration;
 
     use windows_sys::Win32::Foundation::{CloseHandle, ERROR_CANCELLED, GetLastError, HANDLE, HWND, WAIT_OBJECT_0};
-    use windows_sys::Win32::Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation};
+    use windows_sys::Win32::Security::{
+        GetTokenInformation, TOKEN_ELEVATION_TYPE, TOKEN_QUERY, TokenElevationType, TokenElevationTypeLimited,
+    };
     use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx};
-    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetExitCodeProcess, OpenProcessToken, TerminateProcess, WaitForSingleObject};
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessId, OpenProcessToken, WaitForSingleObject};
     use windows_sys::Win32::UI::Shell::{SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
 
+    use super::Rights;
     use crate::error::{Error, Result};
 
-    pub fn is_elevated() -> bool {
+    /// Whether a permission prompt could raise this program's rights: only
+    /// for an administrator's account, where Windows runs programs with a
+    /// user's rights until one asks for more.
+    pub fn rights() -> Rights {
         unsafe {
             let mut token: HANDLE = std::ptr::null_mut();
             if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
-                return false;
+                return Rights::Full;
             }
-            let mut elevation = TOKEN_ELEVATION { TokenIsElevated: 0 };
+            let mut kind: TOKEN_ELEVATION_TYPE = 0;
             let mut size = 0u32;
             let ok = GetTokenInformation(
                 token,
-                TokenElevation,
-                &mut elevation as *mut TOKEN_ELEVATION as *mut _,
-                std::mem::size_of::<TOKEN_ELEVATION>() as u32,
+                TokenElevationType,
+                &mut kind as *mut TOKEN_ELEVATION_TYPE as *mut _,
+                std::mem::size_of::<TOKEN_ELEVATION_TYPE>() as u32,
                 &mut size,
             );
             CloseHandle(token);
-            ok != 0 && elevation.TokenIsElevated != 0
+            if ok != 0 && kind == TokenElevationTypeLimited { Rights::Limited } else { Rights::Full }
         }
     }
 
-    /// Runs `program` as administrator through the system's permission
-    /// prompt, owned by `owner` so the prompt comes to the front.
-    ///
-    /// With `wait`, waits that long for it to finish and returns its exit
-    /// code, terminating it if it takes longer. Without, returns once it has
-    /// started.
-    pub fn run_elevated(program: &str, args: &[String], owner: Option<isize>, wait: Option<Duration>) -> Result<Option<u32>> {
+    /// A process this program started, until it is dropped.
+    #[derive(Debug)]
+    pub struct Process(HANDLE);
+
+    // A process handle may be used from any thread.
+    unsafe impl Send for Process {}
+    unsafe impl Sync for Process {}
+
+    impl Process {
+        pub fn id(&self) -> u32 {
+            unsafe { GetProcessId(self.0) }
+        }
+
+        /// Waits up to `timeout` for it to exit; whether it has.
+        pub fn wait(&self, timeout: Duration) -> bool {
+            let millis = timeout.as_millis().min(u32::MAX as u128 - 1) as u32;
+            unsafe { WaitForSingleObject(self.0, millis) == WAIT_OBJECT_0 }
+        }
+
+        /// Takes a process handle this program owns.
+        ///
+        /// # Safety
+        /// `handle` must be an open process handle that nothing else closes.
+        pub unsafe fn from_raw(handle: HANDLE) -> Self {
+            Process(handle)
+        }
+    }
+
+    impl Drop for Process {
+        fn drop(&mut self) {
+            unsafe {
+                CloseHandle(self.0);
+            }
+        }
+    }
+
+    /// Starts `program` as administrator through the system's permission
+    /// prompt, owned by `owner` so the prompt comes to the front, and returns
+    /// once it has started.
+    pub fn start_elevated(program: &str, args: &[String], owner: Option<isize>) -> Result<Process> {
         let verb = wide("runas");
         let file = wide(program);
         let parameters = wide(&super::join_command_line(args));
@@ -119,24 +168,10 @@ mod windows_impl {
                     Error::io(format!("Could not start {program} as administrator"), std::io::Error::from_raw_os_error(code as i32))
                 });
             }
-            let process = info.hProcess;
-            if process.is_null() {
-                return Ok(None);
+            if info.hProcess.is_null() {
+                return Err(Error::msg(format!("{program} was started as administrator, but Windows gave no way to follow it")));
             }
-            let Some(wait) = wait else {
-                CloseHandle(process);
-                return Ok(None);
-            };
-            let millis = wait.as_millis().min(u32::MAX as u128 - 1) as u32;
-            if WaitForSingleObject(process, millis) != WAIT_OBJECT_0 {
-                TerminateProcess(process, 1);
-                CloseHandle(process);
-                return Err(Error::msg(format!("{program} did not finish within {} seconds", wait.as_secs())));
-            }
-            let mut code = 0u32;
-            GetExitCodeProcess(process, &mut code);
-            CloseHandle(process);
-            Ok(Some(code))
+            Ok(Process(info.hProcess))
         }
     }
 

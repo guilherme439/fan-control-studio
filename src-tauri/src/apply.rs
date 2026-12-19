@@ -33,8 +33,8 @@ pub struct ApplyOutcome {
 /// A fan-control that was running is restarted with it. One that was not is
 /// started only with `start`; otherwise it loads `name` whenever it next
 /// starts.
-pub fn apply(install: &Installation, name: &str, start: bool, owner: Option<isize>) -> Result<ApplyOutcome> {
-    apply_with(install, name, start, &mut RealProcesses { owner })
+pub fn apply(install: &Installation, name: &str, start: bool) -> Result<ApplyOutcome> {
+    apply_with(install, name, start, &mut RealProcesses)
 }
 
 /// What applying does to programs, behind a trait so the order of the steps
@@ -46,22 +46,20 @@ trait Processes {
     fn spawn(&mut self, command: &[String]) -> Result<()>;
 }
 
-struct RealProcesses {
-    owner: Option<isize>,
-}
+struct RealProcesses;
 
 impl Processes for RealProcesses {
     fn find_running(&mut self) -> Vec<RunningInstance> {
         process::find_running()
     }
     fn stop(&mut self, install: &Installation, instances: &[RunningInstance]) -> Result<()> {
-        process::stop(install, instances, self.owner)
+        process::stop(install, instances)
     }
     fn restart_service(&mut self, unit: &ServiceUnit) -> Result<()> {
         process::restart_service(unit)
     }
     fn spawn(&mut self, command: &[String]) -> Result<()> {
-        process::spawn_detached(command, self.owner)
+        process::spawn_detached(command)
     }
 }
 

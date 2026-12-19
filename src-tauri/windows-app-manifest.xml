@@ -12,11 +12,13 @@
       />
     </dependentAssembly>
   </dependency>
-  <!-- The same level fan-control's own manifest asks for. -->
+  <!-- The window runs with the user's rights; what needs administrator rights
+       runs in the helper it starts (src/helper.rs). Said explicitly, so
+       Windows does not guess. -->
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>
       <requestedPrivileges>
-        <requestedExecutionLevel level="highestAvailable" uiAccess="false" />
+        <requestedExecutionLevel level="asInvoker" uiAccess="false" />
       </requestedPrivileges>
     </security>
   </trustInfo>

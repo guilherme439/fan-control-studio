@@ -28,6 +28,11 @@ pub enum Error {
 
     #[error("The administrator permission prompt was declined")]
     ElevationCancelled,
+
+    /// A failure in another process (the administrator helper), as it
+    /// reported it: the interface sees the same kind and message.
+    #[error("{message}")]
+    Remote { kind: String, message: String },
 }
 
 impl Error {
@@ -42,7 +47,7 @@ impl Error {
         }
     }
 
-    fn kind(&self) -> &'static str {
+    pub fn kind(&self) -> &str {
         match self {
             Error::Message(_) => "message",
             Error::Io { .. } => "io",
@@ -50,6 +55,7 @@ impl Error {
             Error::Conflict(_) => "conflict",
             Error::AlreadyExists(_) => "alreadyExists",
             Error::ElevationCancelled => "elevationCancelled",
+            Error::Remote { kind, .. } => kind,
         }
     }
 }
@@ -90,6 +96,16 @@ mod tests {
             assert_eq!(value["kind"], kind);
             assert!(value["message"].as_str().is_some_and(|m| !m.is_empty()), "{value}");
         }
+    }
+
+    #[test]
+    fn a_failure_in_another_process_reaches_the_interface_unchanged() {
+        let original = Error::Conflict("quiet".into());
+        let remote = Error::Remote {
+            kind: original.kind().to_string(),
+            message: original.to_string(),
+        };
+        assert_eq!(serde_json::to_value(&remote).unwrap(), serde_json::to_value(&original).unwrap());
     }
 
     #[test]

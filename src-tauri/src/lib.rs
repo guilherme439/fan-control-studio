@@ -6,16 +6,25 @@
 
 mod apply;
 mod config;
-mod elevation;
-mod error;
+// Public only for the tests in tests/, which start a real helper.
+#[doc(hidden)]
+pub mod elevation;
+#[doc(hidden)]
+pub mod error;
 mod hardware;
+#[cfg(windows)]
+#[doc(hidden)]
+pub mod helper;
 mod install;
-mod privileged;
+#[doc(hidden)]
+pub mod privileged;
 mod process;
 mod settings;
 mod store;
 
 use std::path::{Path, PathBuf};
+#[cfg(windows)]
+use std::sync::Arc;
 use std::sync::Mutex;
 
 use serde::Serialize;
@@ -28,14 +37,35 @@ use crate::privileged::Request;
 
 struct AppState {
     installations: Mutex<Vec<Installation>>,
+    runner: Runner,
+}
+
+/// Where the work that needs fan-control's rights runs.
+#[derive(Clone)]
+enum Runner {
+    /// In this process, which has them: on Linux, on a standard Windows
+    /// account (whose fan-control runs with the same rights), or when this
+    /// program was started as administrator.
+    Here,
+    /// In the administrator helper: an administrator's account on Windows.
+    #[cfg(windows)]
+    Helper(Arc<helper::Helper>),
+}
+
+impl Runner {
+    fn for_this_process() -> Self {
+        #[cfg(windows)]
+        if elevation::rights() == elevation::Rights::Limited {
+            return Runner::Helper(Arc::new(helper::Helper::default()));
+        }
+        Runner::Here
+    }
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Environment {
     os: &'static str,
-    /// Whether actions run without a permission prompt.
-    elevated: bool,
     app_version: String,
     tested_version: &'static str,
     installations: Vec<Installation>,
@@ -68,7 +98,6 @@ async fn get_environment(app: AppHandle, state: State<'_, AppState>, refresh: bo
     };
     Ok(Environment {
         os: std::env::consts::OS,
-        elevated: elevation::is_elevated(),
         app_version: app.package_info().version.to_string(),
         tested_version: install::TESTED_VERSION,
         installations,
@@ -190,6 +219,9 @@ async fn refresh_hardware(window: WebviewWindow, state: State<'_, AppState>, ins
 /// window's thread.
 struct Privileged {
     installations: Vec<Installation>,
+    runner: Runner,
+    /// The window a permission prompt belongs to.
+    #[cfg_attr(not(windows), allow(dead_code))]
     owner: Option<isize>,
 }
 
@@ -197,12 +229,17 @@ impl Privileged {
     fn new(state: &AppState, window: &WebviewWindow) -> Self {
         Privileged {
             installations: state.installations.lock().unwrap().clone(),
+            runner: state.runner.clone(),
             owner: owner_window(window),
         }
     }
 
     fn run(&self, request: Request) -> Result<serde_json::Value> {
-        privileged::perform(&request, |id| privileged::find_in(&self.installations, id), &privileged::System { owner: self.owner })
+        match &self.runner {
+            Runner::Here => privileged::perform(&request, |id| privileged::find_in(&self.installations, id), &privileged::System),
+            #[cfg(windows)]
+            Runner::Helper(helper) => helper.run(&request, self.owner),
+        }
     }
 }
 
@@ -288,6 +325,32 @@ fn owner_window(window: &WebviewWindow) -> Option<isize> {
     }
 }
 
+/// Starts the administrator helper as the window opens, so its one
+/// permission prompt comes now rather than in the middle of an action. Only
+/// where there is a helper to start and a fan-control for it to run. If the
+/// prompt is declined, the first action that needs the helper asks again.
+fn start_helper_at_launch(app: &AppHandle) {
+    #[cfg(windows)]
+    {
+        let state = app.state::<AppState>();
+        let Runner::Helper(helper) = &state.runner else {
+            return;
+        };
+        if !state.installations.lock().unwrap().iter().any(|i| i.launch.is_some()) {
+            return;
+        }
+        let helper = helper.clone();
+        let owner = app.get_webview_window("main").and_then(|w| owner_window(&w));
+        std::thread::spawn(move || {
+            if let Err(e) = helper.start(owner) {
+                log::warn!("The administrator helper did not start: {e}");
+            }
+        });
+    }
+    #[cfg(not(windows))]
+    let _ = app;
+}
+
 /// Runs blocking work (files, processes) off the thread that draws the
 /// window.
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
@@ -296,15 +359,30 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Send + '
         .map_err(|e| Error::msg(format!("Background task failed: {e}")))?
 }
 
+/// Runs this process as the administrator helper if it was started as one
+/// (on Windows), and returns the code to exit with.
+pub fn run_helper_if_asked() -> Option<i32> {
+    #[cfg(windows)]
+    {
+        helper::run_if_asked()
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
 pub fn run() {
     tauri::Builder::default()
         .manage(AppState {
             installations: Mutex::new(install::detect()),
+            runner: Runner::for_this_process(),
         })
         .setup(|app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(tauri_plugin_log::Builder::default().level(log::LevelFilter::Info).build())?;
             }
+            start_helper_at_launch(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

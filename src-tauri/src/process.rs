@@ -12,7 +12,6 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
-use crate::elevation;
 use crate::error::{Error, Result};
 use crate::install::{FLATPAK_ID, InstallKind, Installation};
 
@@ -80,7 +79,9 @@ fn is_fan_control(process_name: &str) -> bool {
 /// motherboard when fan-control disconnects from it. On Linux fan-control
 /// installs no signal handler, so the fans it drove stay at their last speed
 /// until the next instance takes over; [`restart`] starts it straight away.
-pub fn stop(install: &Installation, instances: &[RunningInstance], owner: Option<isize>) -> Result<()> {
+///
+/// It needs fan-control's rights: on Windows, the administrator helper's.
+pub fn stop(install: &Installation, instances: &[RunningInstance]) -> Result<()> {
     if instances.is_empty() {
         return Ok(());
     }
@@ -116,23 +117,10 @@ pub fn stop(install: &Installation, instances: &[RunningInstance], owner: Option
         }
     }
 
-    // A fan-control running as administrator cannot be stopped by a program
-    // that is not one: ask for the rights, once, for all of them.
-    if refused && cfg!(windows) && !elevation::is_elevated() {
-        #[cfg(windows)]
-        {
-            let mut args = vec!["/F".to_string()];
-            for pid in &pids {
-                args.push("/PID".into());
-                args.push(pid.to_string());
-            }
-            elevation::run_elevated("taskkill.exe", &args, owner, Some(Duration::from_secs(20)))?;
-        }
-    }
-    let _ = owner;
-
     if wait_until_gone(&pids, Duration::from_secs(5)) {
         Ok(())
+    } else if refused {
+        Err(Error::msg("The system did not let Fan Control Studio stop fan-control"))
     } else {
         Err(Error::msg("fan-control did not stop"))
     }
@@ -202,18 +190,10 @@ fn replace_config_argument(command: &mut [String], config: &str) {
     }
 }
 
-/// Starts fan-control in the background, detached from this editor.
-pub fn spawn_detached(command: &[String], owner: Option<isize>) -> Result<()> {
+/// Starts fan-control in the background, detached from this editor, with
+/// this process's rights.
+pub fn spawn_detached(command: &[String]) -> Result<()> {
     let (program, args) = command.split_first().ok_or_else(|| Error::msg("There is no command to start fan-control with"))?;
-
-    #[cfg(windows)]
-    {
-        if !elevation::is_elevated() {
-            elevation::run_elevated(program, args, owner, None)?;
-            return Ok(());
-        }
-    }
-    let _ = owner;
 
     let mut cmd = Command::new(program);
     cmd.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
@@ -239,23 +219,11 @@ pub fn spawn_detached(command: &[String], owner: Option<isize>) -> Result<()> {
 }
 
 /// Runs fan-control with `args` and waits for it: `--write-hardware`.
-pub fn run_and_wait(install: &Installation, args: &[&str], owner: Option<isize>, timeout: Duration) -> Result<()> {
+pub fn run_and_wait(install: &Installation, args: &[&str], timeout: Duration) -> Result<()> {
     let launch = install.launch.as_ref().ok_or_else(|| Error::msg("fan-control was not found, so it cannot be run"))?;
     let (program, base_args) = launch.split_first().ok_or_else(|| Error::msg("fan-control was not found, so it cannot be run"))?;
     let mut all_args: Vec<String> = base_args.to_vec();
     all_args.extend(args.iter().map(|a| a.to_string()));
-
-    #[cfg(windows)]
-    {
-        if !elevation::is_elevated() {
-            let code = elevation::run_elevated(program, &all_args, owner, Some(timeout))?;
-            return match code {
-                Some(0) | None => Ok(()),
-                Some(code) => Err(Error::msg(format!("fan-control exited with code {code}"))),
-            };
-        }
-    }
-    let _ = owner;
 
     let mut cmd = Command::new(program);
     cmd.args(&all_args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());

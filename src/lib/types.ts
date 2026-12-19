@@ -127,7 +127,6 @@ export interface Installation {
 
 export interface Environment {
   os: string
-  elevated: boolean
   appVersion: string
   testedVersion: string
   installations: Installation[]
