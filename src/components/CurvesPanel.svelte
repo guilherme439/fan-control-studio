@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { curveColor } from '../lib/colors'
+  import { curveColors } from '../lib/curveColors.svelte'
   import { addBehavior, behaviors } from '../lib/model'
   import { studio } from '../lib/studio.svelte'
   import type { BehaviorKind } from '../lib/types'
@@ -41,8 +41,8 @@
     </div>
   {:else}
     <div class="grid">
-      {#each list as b, i (`${b.ref.kind}:${b.ref.index}`)}
-        <CurveCard nodeRef={b.ref} item={b.item} color={curveColor(i)} />
+      {#each list as b (`${b.ref.kind}:${b.ref.index}`)}
+        <CurveCard nodeRef={b.ref} item={b.item} color={curveColors.colorOf(b.item.name) ?? 'var(--muted)'} />
       {/each}
     </div>
   {/if}

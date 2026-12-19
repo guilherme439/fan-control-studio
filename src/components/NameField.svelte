@@ -1,6 +1,7 @@
 <script lang="ts">
   // An item's name, edited in place. Renaming also renames every link to it.
 
+  import { curveColors } from '../lib/curveColors.svelte'
   import { isNameTaken, renameNode, type NodeRef } from '../lib/model'
   import { studio } from '../lib/studio.svelte'
 
@@ -20,6 +21,7 @@
       draft = value
       return
     }
+    if (['Graph', 'Linear', 'Target', 'Flat'].includes(nodeRef.kind)) curveColors.rename(value, name)
     studio.edit((c) => renameNode(c, nodeRef, name))
   }
 </script>

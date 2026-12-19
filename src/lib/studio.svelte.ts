@@ -1,6 +1,7 @@
 // The editor's state: which fan-control, which configuration, its edits.
 
 import { api, errorMessage, isBackendError } from './api'
+import { colorKey, curveColors } from './curveColors.svelte'
 import { dialogs } from './dialogs.svelte'
 import { completeConfig, configFromHardware } from './model'
 import type { Config, Environment, InstallState } from './types'
@@ -292,6 +293,7 @@ class Studio {
     const copy = JSON.parse(JSON.stringify(this.config))
     await this.run('Duplicating', async () => {
       await api.createConfig(this.installId!, name, copy)
+      curveColors.copyConfig(colorKey(this.installId, this.configName)!, colorKey(this.installId, name)!)
       await this.refreshInfo()
       await this.openConfig(name)
     })
@@ -315,6 +317,7 @@ class Studio {
     if (!name) return
     await this.run('Renaming', async () => {
       await api.renameConfig(this.installId!, from, name)
+      curveColors.moveConfig(colorKey(this.installId, from)!, colorKey(this.installId, name)!)
       this.configName = name
       await this.refreshInfo()
     })
@@ -333,6 +336,7 @@ class Studio {
     if (!ok) return
     await this.run('Deleting', async () => {
       await api.deleteConfig(this.installId!, name)
+      curveColors.dropConfig(colorKey(this.installId, name)!)
       this.clearConfig()
       await this.loadInstall()
     })

@@ -10,10 +10,21 @@
   import Toasts from './components/Toasts.svelte'
   import TopBar from './components/TopBar.svelte'
   import Welcome from './components/Welcome.svelte'
+  import { colorKey, curveColors } from './lib/curveColors.svelte'
   import { dialogs } from './lib/dialogs.svelte'
+  import { behaviors } from './lib/model'
   import { studio } from './lib/studio.svelte'
 
   let ready = $state(false)
+
+  // Curves keep their colors: new ones get theirs as they appear, before
+  // they are drawn.
+  $effect.pre(() => {
+    curveColors.track(
+      colorKey(studio.installId, studio.configName),
+      studio.config ? behaviors(studio.config).map((b) => b.item.name) : [],
+    )
+  })
 
   /** Problems with temperatures, shown on their tab. */
   const temperatureIssues = $derived(studio.issues.filter((i) => i.kind === 'Temp' || i.kind === 'CustomTemp'))

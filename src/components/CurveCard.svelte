@@ -8,6 +8,7 @@
   import { studio } from '../lib/studio.svelte'
   import type { Behavior, BehaviorKind, Flat, Graph, Linear, Target } from '../lib/types'
   import { issuesFor } from '../lib/validate'
+  import ColorDot from './ColorDot.svelte'
   import CurveChart from './CurveChart.svelte'
   import Icon from './Icon.svelte'
   import Menu, { type MenuEntry } from './Menu.svelte'
@@ -118,7 +119,7 @@
 
 <article class="card" style:--curve={color} {@attach revealAs('curve', item.name)}>
   <header>
-    <span class="dot" style:background={color}></span>
+    <ColorDot curve={item.name} {color} />
     <NameField value={item.name} {nodeRef} label="Curve name" strong />
     <span class="chip kind">{BEHAVIOR_LABELS[kind]}</span>
     <Menu items={menu} label="Curve actions" small />

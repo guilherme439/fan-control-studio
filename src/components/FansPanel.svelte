@@ -2,13 +2,14 @@
   // The fan outputs (fan-control's Controls): which curve sets each one's
   // speed. Fans are linked to curves here, and only here.
 
-  import { curveColor } from '../lib/colors'
+  import { curveColors } from '../lib/curveColors.svelte'
   import { deviceOf, groupByDevice, shortName } from '../lib/hardware'
   import { BEHAVIOR_LABELS, addControl, behaviors, emptyConfig, newBehavior, removeNode, uniqueName } from '../lib/model'
   import { revealAs } from '../lib/reveal.svelte'
   import { studio } from '../lib/studio.svelte'
   import type { Control } from '../lib/types'
   import { issuesFor } from '../lib/validate'
+  import ColorDot from './ColorDot.svelte'
   import Icon from './Icon.svelte'
   import Menu, { type MenuEntry } from './Menu.svelte'
   import NameField from './NameField.svelte'
@@ -16,7 +17,6 @@
 
   const config = $derived(studio.config ?? emptyConfig())
   const curves = $derived(behaviors(config))
-  const colorOf = $derived(new Map(curves.map((b, i) => [b.item.name, curveColor(i)])))
   const outputs = $derived(studio.hardware?.Control ?? [])
   const unused = $derived(outputs.filter((o) => !config.Control.some((c) => c.id === o.id)))
 
@@ -99,11 +99,15 @@
 
   <ul>
     {#each config.Control as control, index (index)}
-      {@const color = control.input ? colorOf.get(control.input) : undefined}
+      {@const color = control.input ? curveColors.colorOf(control.input) : undefined}
       {@const issues = issuesFor(studio.issues, 'Control', index)}
       <li class="fan" class:off={!control.active} {@attach revealAs('fan', control.name)}>
         <div class="top">
-          <span class="dot" style:background={color ?? 'transparent'} style:border={color ? 'none' : '1.5px solid var(--border-strong)'}></span>
+          {#if color && control.input}
+            <ColorDot curve={control.input} {color} />
+          {:else}
+            <span class="dot" style:border="1.5px solid var(--border-strong)" title="No curve: fan-control leaves this fan alone"></span>
+          {/if}
           <NameField value={control.name} nodeRef={{ kind: 'Control', index }} label="Fan name" />
           <Switch
             checked={control.active}
