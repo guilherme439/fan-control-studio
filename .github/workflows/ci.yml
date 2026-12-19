@@ -1,12 +1,15 @@
 name: CI
 
-# Paused: runs only when started by hand from the Actions tab. To run it on
-# every push again, replace workflow_dispatch with:
-#   push:
-#     branches: [main]
-#   pull_request:
+# Runs on every push to main, and by hand from the Actions tab. A newer push
+# cancels the run still going for an older one.
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
