@@ -7,7 +7,7 @@ Fan Control Studio is a [Tauri 2](https://v2.tauri.app) app:
 
 ## Prerequisites
 
-- [Node.js](https://nodejs.org) LTS
+- [Node.js](https://nodejs.org) LTS, 22.12 or newer
 - [Rust](https://rustup.rs) 1.95 or newer
 - **Windows:** Visual Studio Build Tools, with *Desktop development with C++*. WebView2 comes with Windows 10 and 11.
 - **Linux (Debian, Ubuntu):**
