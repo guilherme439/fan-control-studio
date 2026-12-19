@@ -1,7 +1,12 @@
 <script lang="ts">
   import { studio } from '../lib/studio.svelte'
+  import { CARD_SIZES, view } from '../lib/view.svelte'
   import Icon from './Icon.svelte'
   import Menu, { type MenuEntry } from './Menu.svelte'
+  import Popover from './Popover.svelte'
+
+  let viewButton = $state<HTMLButtonElement>()
+  let viewOpen = $state(false)
 
   const configMenu: MenuEntry[] = $derived([
     { label: 'New configuration…', icon: 'plus', onclick: () => studio.newConfig() },
@@ -68,6 +73,19 @@
     <Menu label="Configuration actions" items={configMenu} align="left" />
   </div>
 
+  <button
+    bind:this={viewButton}
+    class="btn ghost view-button"
+    title="View options"
+    aria-label="View options"
+    aria-haspopup="dialog"
+    aria-expanded={viewOpen}
+    onclick={() => (viewOpen = !viewOpen)}
+  >
+    <Icon name="layout" />
+    <span class="view-word">View</span>
+  </button>
+
   <div class="spacer"></div>
 
   <div class="status" aria-live="polite">
@@ -101,6 +119,22 @@
     </button>
   </div>
 </header>
+
+<Popover anchor={viewButton} bind:open={viewOpen} width={260} label="View options">
+  <div class="view">
+    <div class="view-title">View</div>
+    <div class="option">
+      <span class="label">Card size</span>
+      <div class="segmented" role="radiogroup" aria-label="Card size">
+        {#each CARD_SIZES as size (size.id)}
+          <button role="radio" aria-checked={view.cardSize === size.id} class:on={view.cardSize === size.id} title={size.label} onclick={() => (view.cardSize = size.id)}>
+            {size.id}
+          </button>
+        {/each}
+      </div>
+    </div>
+  </div>
+</Popover>
 
 <style>
   .bar {
@@ -191,10 +225,63 @@
     align-items: center;
     gap: 6px;
   }
-  /* A smaller window: the logo stands for the name, so the buttons fit. */
+  .view {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+  }
+  .view-title {
+    font-size: 11px;
+    font-weight: 650;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .option {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .segmented {
+    display: flex;
+    padding: 2px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+  }
+  .segmented button {
+    flex: 1;
+    height: 26px;
+    border: 0;
+    border-radius: 5px;
+    background: none;
+    color: var(--text-2);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .segmented button:hover:not(.on) {
+    background: var(--surface-3);
+  }
+  .segmented button.on {
+    background: var(--accent);
+    color: #fff;
+  }
+  .view-button {
+    padding: 0 10px;
+    color: var(--text-2);
+  }
+  /* A smaller window: the logo stands for the name, and the view button
+     for its word, so the buttons fit. */
   @media (max-width: 1180px) {
-    .title {
+    .title,
+    .view-word {
       display: none;
+    }
+    .view-button {
+      width: 32px;
+      padding: 0;
     }
     .bar {
       gap: 10px;
