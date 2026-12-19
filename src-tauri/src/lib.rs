@@ -10,6 +10,7 @@ mod elevation;
 mod error;
 mod hardware;
 mod install;
+mod privileged;
 mod process;
 mod settings;
 mod store;
@@ -23,6 +24,7 @@ use tauri::{AppHandle, Manager, State, WebviewWindow};
 use crate::config::Config;
 use crate::error::{Error, Result};
 use crate::install::Installation;
+use crate::privileged::Request;
 
 struct AppState {
     installations: Mutex<Vec<Installation>>,
@@ -156,27 +158,52 @@ fn rename_configuration(config_dir: &Path, from: &str, to: &str) -> Result<()> {
 
 #[tauri::command]
 async fn apply_config(window: WebviewWindow, state: State<'_, AppState>, install_id: String, name: String, start: bool) -> Result<apply::ApplyOutcome> {
-    let install = find_install(&state, &install_id)?;
-    let owner = owner_window(&window);
-    blocking(move || apply::apply(&install, &name, start, owner)).await
+    let request = Request::Apply { install: install_id, config: name, start };
+    let privileged = Privileged::new(&state, &window);
+    let outcome = blocking(move || privileged.run(request)).await?;
+    serde_json::from_value(outcome).map_err(|e| Error::msg(format!("Could not read the result of applying: {e}")))
 }
 
 #[tauri::command]
 async fn start_fan_control(window: WebviewWindow, state: State<'_, AppState>, install_id: String) -> Result<()> {
+    let privileged = Privileged::new(&state, &window);
+    blocking(move || privileged.run(Request::Start { install: install_id }).map(|_| ())).await
+}
+
+/// Has fan-control list the hardware again, and reads the new list. This
+/// runs beside a fan-control that is already running without disturbing it:
+/// `--write-hardware` lists and exits before fan-control takes its
+/// single-instance lock.
+#[tauri::command]
+async fn refresh_hardware(window: WebviewWindow, state: State<'_, AppState>, install_id: String) -> Result<hardware::HardwareList> {
     let install = find_install(&state, &install_id)?;
-    let owner = owner_window(&window);
+    let privileged = Privileged::new(&state, &window);
     blocking(move || {
-        let command = install.launch.clone().ok_or_else(|| Error::msg("fan-control was not found"))?;
-        process::spawn_detached(&command, owner)
+        hardware::refresh_with(&install.config_dir, || {
+            privileged.run(Request::WriteHardware { install: install.id.clone() }).map(|_| ())
+        })
     })
     .await
 }
 
-#[tauri::command]
-async fn refresh_hardware(window: WebviewWindow, state: State<'_, AppState>, install_id: String) -> Result<hardware::HardwareList> {
-    let install = find_install(&state, &install_id)?;
-    let owner = owner_window(&window);
-    blocking(move || hardware::refresh(&install, owner)).await
+/// Work that needs fan-control's rights, with what it needs to run off the
+/// window's thread.
+struct Privileged {
+    installations: Vec<Installation>,
+    owner: Option<isize>,
+}
+
+impl Privileged {
+    fn new(state: &AppState, window: &WebviewWindow) -> Self {
+        Privileged {
+            installations: state.installations.lock().unwrap().clone(),
+            owner: owner_window(window),
+        }
+    }
+
+    fn run(&self, request: Request) -> Result<serde_json::Value> {
+        privileged::perform(&request, |id| privileged::find_in(&self.installations, id), &privileged::System { owner: self.owner })
+    }
 }
 
 #[tauri::command]
@@ -238,14 +265,7 @@ fn is_web_address(url: &str) -> bool {
 }
 
 fn find_install(state: &AppState, id: &str) -> Result<Installation> {
-    state
-        .installations
-        .lock()
-        .unwrap()
-        .iter()
-        .find(|i| i.id == id)
-        .cloned()
-        .ok_or_else(|| Error::msg(format!("No fan-control installation \"{id}\"")))
+    privileged::find_in(&state.installations.lock().unwrap(), id)
 }
 
 fn backup_dir(app: &AppHandle) -> Result<PathBuf> {

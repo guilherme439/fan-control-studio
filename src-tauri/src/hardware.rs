@@ -6,13 +6,10 @@
 //! reads a sensor; this list is how it knows what there is to choose from.
 
 use std::path::Path;
-use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
-use crate::install::Installation;
-use crate::process;
 use crate::store::modified_ms;
 
 pub const FILE_NAME: &str = "hardware.toml";
@@ -60,19 +57,10 @@ pub fn read(config_dir: &Path) -> Result<Option<HardwareList>> {
     }))
 }
 
-/// Asks fan-control to list the hardware again, and reads the new list.
-///
-/// This runs beside a fan-control that is already running without
-/// disturbing it: `--write-hardware` lists and exits before fan-control
-/// takes its single-instance lock.
-pub fn refresh(install: &Installation, owner: Option<isize>) -> Result<HardwareList> {
-    refresh_with(&install.config_dir, || {
-        process::run_and_wait(install, &["--write-hardware"], owner, Duration::from_secs(90))
-    })
-}
-
-/// [`refresh`], with what runs fan-control passed in.
-fn refresh_with(config_dir: &Path, write_hardware: impl FnOnce() -> Result<()>) -> Result<HardwareList> {
+/// Has fan-control list the hardware again, through `write_hardware`
+/// (`fan-control --write-hardware`), and reads the new list. A list it did
+/// not write anew is not passed off as fresh.
+pub fn refresh_with(config_dir: &Path, write_hardware: impl FnOnce() -> Result<()>) -> Result<HardwareList> {
     let before = modified_ms(&config_dir.join(FILE_NAME));
     write_hardware()?;
     let list = read(config_dir)?.ok_or_else(|| Error::msg("fan-control finished without writing its hardware list"))?;

@@ -12,14 +12,14 @@
 //! 3. Delete the cached copy.
 //! 4. Start it again, the way it was running.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
 use crate::install::Installation;
 use crate::process::{RunningInstance, ServiceUnit};
 use crate::{process, settings};
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ApplyOutcome {
     /// Whether fan-control was running when asked.
