@@ -117,7 +117,7 @@
           <Menu
             label="Fan actions"
             small
-            items={[{ label: 'Remove from this configuration', icon: 'trash', danger: true, onclick: () => remove(index) }]}
+            items={[{ label: 'Remove', icon: 'trash', danger: true, onclick: () => remove(index) }]}
           />
         </div>
         <label class="line">
@@ -156,6 +156,20 @@
       </li>
     {/each}
   </ul>
+
+  {#if unused.length}
+    <h3 class="panel-title unused-title">Not in this configuration <span class="count">{unused.length}</span></h3>
+    <ul>
+      {#each unused as output (output.id)}
+        <li class="unused">
+          <span class="dot"></span>
+          <span class="unused-name">{shortName(output)}</span>
+          <span class="unused-device">{deviceOf(output)}</span>
+          <button class="btn small ghost" onclick={() => studio.edit((c) => addControl(c, output))}><Icon name="plus" size={14} /> Add</button>
+        </li>
+      {/each}
+    </ul>
+  {/if}
 </section>
 
 <style>
@@ -219,5 +233,32 @@
   .empty {
     margin: 0;
     font-size: 13px;
+  }
+  .unused-title {
+    margin-top: 6px;
+  }
+  .unused {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 6px 4px 12px;
+    border: 1px dashed var(--border);
+    border-radius: var(--radius);
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .unused .dot {
+    border: 1.5px solid var(--border);
+  }
+  .unused-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .unused-device {
+    flex: none;
+    font-size: 12px;
   }
 </style>

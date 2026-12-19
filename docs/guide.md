@@ -97,7 +97,7 @@ Each fan has:
 - **The switch**: whether fan-control drives it. When it is off, fan-control leaves the fan to the motherboard.
 - **Output**: which hardware fan output it is. You rarely need to change this.
 
-Use **+** above the list to add a fan output that is not in the configuration yet. Motherboards often report more fan outputs than they physically have. Leave out the ones with nothing connected.
+The fan outputs fan-control lists but the configuration leaves out are greyed out under **Not in this configuration**, at the bottom. Add one with its **Add** button, or with **+** above the list. Motherboards often report more fan outputs than they physically have. Leave out the ones with nothing connected.
 
 ## Saving and applying
 
