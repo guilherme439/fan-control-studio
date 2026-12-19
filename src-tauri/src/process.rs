@@ -252,6 +252,7 @@ fn wait_for(mut child: Child, timeout: Duration) -> Result<()> {
             }
             None if Instant::now() >= deadline => {
                 let _ = child.kill();
+                let _ = child.wait();
                 return Err(Error::msg(format!("fan-control did not finish within {} seconds", timeout.as_secs())));
             }
             None => std::thread::sleep(Duration::from_millis(100)),
