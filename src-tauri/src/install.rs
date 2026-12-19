@@ -267,4 +267,29 @@ mod tests {
         #[cfg(target_os = "linux")]
         assert!(config.ends_with("/fan-control"), "{config}");
     }
+
+    #[test]
+    fn describes_an_installation_the_way_the_interface_and_apply_rely_on() {
+        let root = tempfile::tempdir().unwrap();
+        let config = root.path().join("config");
+        let cache = root.path().join("cache");
+        let make = |kind| Installation::new(kind, "fan-control", None, config.clone(), cache.clone(), None);
+
+        // The interface remembers the installation last used by its id.
+        let ids: Vec<String> = [InstallKind::Windows, InstallKind::Native, InstallKind::Flatpak].map(|k| make(k).id).into();
+        assert_eq!(ids, ["windows", "native", "flatpak"]);
+
+        // fan-control has run here once its settings file exists.
+        assert!(!make(InstallKind::Native).has_settings);
+        std::fs::create_dir_all(&config).unwrap();
+        std::fs::write(config.join("settings.toml"), "").unwrap();
+        assert!(make(InstallKind::Native).has_settings);
+
+        // The file fan-control 26.01 loads in place of the saved configuration.
+        assert_eq!(make(InstallKind::Native).cached_config(), cache.join("cached_config.toml"));
+
+        let json = serde_json::to_value(make(InstallKind::Flatpak)).unwrap();
+        assert_eq!(json["kind"], "flatpak");
+        assert!(json.get("configDir").is_some() && json.get("hasSettings").is_some(), "{json}");
+    }
 }

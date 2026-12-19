@@ -162,4 +162,54 @@ mod tests {
         assert_eq!(quoted(&["C:\\dir with space\\"]), "\"C:\\dir with space\\\\\"");
         assert_eq!(quoted(&["C:\\plain\\path"]), "C:\\plain\\path");
     }
+
+    /// The real test of the quoting: Windows' own parser splits the joined
+    /// line back into exactly the arguments given.
+    #[cfg(windows)]
+    #[test]
+    fn windows_splits_the_joined_line_back_into_the_same_arguments() {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Foundation::LocalFree;
+        use windows_sys::Win32::UI::Shell::CommandLineToArgvW;
+
+        fn split(line: &str) -> Vec<String> {
+            let wide: Vec<u16> = std::ffi::OsStr::new(line).encode_wide().chain(Some(0)).collect();
+            let mut count = 0;
+            unsafe {
+                let argv = CommandLineToArgvW(wide.as_ptr(), &mut count);
+                assert!(!argv.is_null());
+                let args = (0..count as usize)
+                    .map(|i| {
+                        let arg = *argv.add(i);
+                        let len = (0..).take_while(|&j| *arg.add(j) != 0).count();
+                        String::from_utf16_lossy(std::slice::from_raw_parts(arg, len))
+                    })
+                    .collect();
+                LocalFree(argv as _);
+                args
+            }
+        }
+
+        let args: Vec<String> = [
+            "--config",
+            "my config",
+            "",
+            "say \"hi\"",
+            "C:\\dir with space\\",
+            "C:\\plain\\path\\",
+            "\\\\server\\share",
+            "back\\\"quote",
+            "two\\\\\"quotes\"",
+            "tab\there",
+            "trailing space ",
+            "ünïcödé 風扇",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        // The first word of a command line is the program, which Windows
+        // splits by other rules; put a plain one there.
+        let line = format!("program {}", join_command_line(&args));
+        assert_eq!(split(&line)[1..], args[..], "{line}");
+    }
 }

@@ -66,10 +66,16 @@ pub fn read(config_dir: &Path) -> Result<Option<HardwareList>> {
 /// disturbing it: `--write-hardware` lists and exits before fan-control
 /// takes its single-instance lock.
 pub fn refresh(install: &Installation, owner: Option<isize>) -> Result<HardwareList> {
-    let before = modified_ms(&install.config_dir.join(FILE_NAME));
-    process::run_and_wait(install, &["--write-hardware"], owner, Duration::from_secs(90))?;
-    let list = read(&install.config_dir)?
-        .ok_or_else(|| Error::msg("fan-control finished without writing its hardware list"))?;
+    refresh_with(&install.config_dir, || {
+        process::run_and_wait(install, &["--write-hardware"], owner, Duration::from_secs(90))
+    })
+}
+
+/// [`refresh`], with what runs fan-control passed in.
+fn refresh_with(config_dir: &Path, write_hardware: impl FnOnce() -> Result<()>) -> Result<HardwareList> {
+    let before = modified_ms(&config_dir.join(FILE_NAME));
+    write_hardware()?;
+    let list = read(config_dir)?.ok_or_else(|| Error::msg("fan-control finished without writing its hardware list"))?;
     if before.is_some() && list.written == before {
         return Err(Error::msg("fan-control finished without updating its hardware list"));
     }
@@ -128,5 +134,45 @@ id = "/ssd/0/temperature/0"
         let hardware: Hardware = toml::from_str(WRITTEN_BY_FAN_CONTROL).unwrap();
         let json = serde_json::to_string(&HardwareList { hardware, written: Some(1) }).unwrap();
         assert!(json.contains("\"Control\":[") && json.contains("\"Temp\":[") && json.contains("\"written\":1"), "{json}");
+    }
+
+    /// Waits past the file system's clock resolution, so a new write shows
+    /// as a new modification time.
+    fn later() {
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+
+    #[test]
+    fn refreshing_returns_the_list_fan_control_just_wrote() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(FILE_NAME), "[[Temp]]\nname = \"old\"\nid = \"/old\"\n").unwrap();
+        later();
+
+        let list = refresh_with(dir.path(), || {
+            std::fs::write(dir.path().join(FILE_NAME), WRITTEN_BY_FAN_CONTROL).unwrap();
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(list.hardware.temps.len(), 3);
+    }
+
+    #[test]
+    fn says_so_when_fan_control_wrote_no_new_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let error = refresh_with(dir.path(), || Ok(())).unwrap_err().to_string();
+        assert!(error.contains("without writing"), "{error}");
+
+        // An old list is not passed off as a fresh one.
+        std::fs::write(dir.path().join(FILE_NAME), WRITTEN_BY_FAN_CONTROL).unwrap();
+        later();
+        let error = refresh_with(dir.path(), || Ok(())).unwrap_err().to_string();
+        assert!(error.contains("without updating"), "{error}");
+    }
+
+    #[test]
+    fn a_damaged_list_names_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(FILE_NAME), "[[Temp]]\nname = \"no id\"\n").unwrap();
+        assert!(matches!(read(dir.path()), Err(Error::Parse { file, .. }) if file == FILE_NAME));
     }
 }

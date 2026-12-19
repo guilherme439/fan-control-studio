@@ -296,20 +296,6 @@ mod tests {
     }
 
     #[test]
-    fn backs_up_what_it_replaces_and_keeps_a_bounded_number() {
-        let (_root, config, backups) = dirs();
-        let mut c = Config::parse(SIMPLE, "x").unwrap();
-        write(&config, &backups, "quiet", &c, Expect::New).unwrap();
-        for value in 0..(BACKUPS_KEPT as i64 + 5) {
-            c.flats[0].value = value;
-            write(&config, &backups, "quiet", &c, Expect::Any).unwrap();
-            std::thread::sleep(std::time::Duration::from_millis(2));
-        }
-        let kept = std::fs::read_dir(&backups).unwrap().count();
-        assert_eq!(kept, BACKUPS_KEPT);
-    }
-
-    #[test]
     fn saving_unchanged_content_writes_nothing() {
         let (_root, config, backups) = dirs();
         let c = Config::parse(SIMPLE, "x").unwrap();
@@ -350,11 +336,90 @@ mod tests {
 
     #[test]
     fn accepts_ordinary_names_and_refuses_unsafe_ones() {
-        for ok in ["my config", "Quiet (night)", "gaming-2", "é ü 漢字"] {
+        // Near misses of Windows' reserved device names are ordinary names.
+        for ok in ["my config", "Quiet (night)", "gaming-2", "é ü 漢字", "v1.2", "console", "com10", "lpt", "nullable"] {
             assert!(validate_name(ok).is_ok(), "{ok}");
         }
-        for bad in ["", "  ", "a/b", "..\\up", "x:y", "settings", "Hardware", "con", "COM1", "trailing.", " lead", "a\nb"] {
+        // A reserved name stays reserved with an extension after it (NUL.old is NUL).
+        for bad in ["", "  ", "a/b", "..\\up", "x:y", "settings", "Hardware", "con", "COM1", "LPT9", "nul.old", "trailing.", " lead", "a\nb"] {
             assert!(validate_name(bad).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn does_not_recreate_a_configuration_deleted_since_it_was_read() {
+        let (_root, config, backups) = dirs();
+        std::fs::write(config.join("quiet.toml"), SIMPLE).unwrap();
+        let loaded = read(&config, "quiet").unwrap();
+        std::fs::remove_file(config.join("quiet.toml")).unwrap();
+
+        let result = write(&config, &backups, "quiet", &loaded.config, Expect::Revision(&loaded.revision));
+        assert!(matches!(result, Err(Error::Conflict(_))));
+        assert!(!config.join("quiet.toml").exists());
+    }
+
+    #[test]
+    fn creates_the_folder_when_fan_control_has_not_yet_and_leaves_no_temporary_files() {
+        let root = tempfile::tempdir().unwrap();
+        let config = root.path().join("never-run").join("config");
+        let c = Config::parse(SIMPLE, "x").unwrap();
+
+        write(&config, &root.path().join("backups"), "quiet", &c, Expect::New).unwrap();
+
+        let files: Vec<_> = std::fs::read_dir(&config).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(files, ["quiet.toml"]);
+    }
+
+    #[test]
+    fn prunes_only_that_configurations_oldest_backups() {
+        let (_root, config, backups) = dirs();
+        // Another configuration whose name starts the same way.
+        let mut other = Config::parse(SIMPLE, "x").unwrap();
+        write(&config, &backups, "quiet.v2", &other, Expect::New).unwrap();
+        for value in 1..=3 {
+            other.flats[0].value = value;
+            write(&config, &backups, "quiet.v2", &other, Expect::Any).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+
+        let mut c = Config::parse(SIMPLE, "x").unwrap();
+        write(&config, &backups, "quiet", &c, Expect::New).unwrap();
+        let saves = BACKUPS_KEPT as i64 + 5;
+        for value in 0..saves {
+            c.flats[0].value = value;
+            write(&config, &backups, "quiet", &c, Expect::Any).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+
+        let mut ours: Vec<(u128, String)> = Vec::new();
+        let mut theirs = 0;
+        for entry in std::fs::read_dir(&backups).unwrap() {
+            let file = entry.unwrap().file_name().into_string().unwrap();
+            if file.starts_with("quiet.v2.") {
+                theirs += 1;
+            } else {
+                let stamp = file.strip_prefix("quiet.").unwrap().strip_suffix(".toml").unwrap().parse().unwrap();
+                ours.push((stamp, std::fs::read_to_string(backups.join(&file)).unwrap()));
+            }
+        }
+        assert_eq!(theirs, 3, "another configuration's backups are not this one's to prune");
+        assert_eq!(ours.len(), BACKUPS_KEPT);
+        ours.sort();
+        let newest = Config::parse(&ours.last().unwrap().1, "x").unwrap();
+        assert_eq!(newest.flats[0].value, saves - 2, "the newest backup is the version before the last save");
+        let oldest = Config::parse(&ours[0].1, "x").unwrap();
+        assert_eq!(oldest.flats[0].value, saves - 1 - BACKUPS_KEPT as i64, "the oldest ones went first");
+    }
+
+    #[test]
+    fn renames_to_a_different_case_of_the_same_name() {
+        let (_root, config, _) = dirs();
+        std::fs::write(config.join("quiet.toml"), SIMPLE).unwrap();
+
+        rename(&config, "quiet", "Quiet").unwrap();
+
+        let names: Vec<_> = list(&config).unwrap().into_iter().map(|c| c.name).collect();
+        assert_eq!(names, ["Quiet"]);
+        assert_eq!(read(&config, "Quiet").unwrap().config, Config::parse(SIMPLE, "x").unwrap());
     }
 }

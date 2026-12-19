@@ -117,4 +117,31 @@ mod tests {
         assert_eq!(settings.current_config, None);
         assert_eq!(settings.update_delay, Some(1500));
     }
+
+    #[test]
+    fn keeps_comments_and_settings_it_does_not_know() {
+        let dir = tempfile::tempdir().unwrap();
+        let by_hand = "# tuned by hand\ntheme = \"Light\"  # not the default\nfuture_setting = [1, 2]\n\n[window]\nwidth = 800\n";
+        std::fs::write(dir.path().join(FILE_NAME), by_hand).unwrap();
+
+        set_current_config(dir.path(), Some("é night")).unwrap();
+
+        let text = std::fs::read_to_string(dir.path().join(FILE_NAME)).unwrap();
+        assert!(text.starts_with("# tuned by hand\ntheme = \"Light\"  # not the default\nfuture_setting = [1, 2]\n"), "{text}");
+        assert!(text.contains("[window]\nwidth = 800\n"), "{text}");
+        let doc: toml::Table = toml::from_str(&text).unwrap();
+        assert_eq!(doc["current_config"].as_str(), Some("é night"), "a top-level key, not one inside [window]: {text}");
+    }
+
+    #[test]
+    fn leaves_a_damaged_settings_file_as_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let damaged = "theme = \"Dark\"\ncurrent_config = \"quiet\n";
+        std::fs::write(dir.path().join(FILE_NAME), damaged).unwrap();
+
+        let error = set_current_config(dir.path(), Some("night")).unwrap_err();
+        assert!(matches!(&error, Error::Parse { file, .. } if file == FILE_NAME), "{error}");
+        assert_eq!(std::fs::read_to_string(dir.path().join(FILE_NAME)).unwrap(), damaged, "not replaced by a file with only current_config");
+        assert!(matches!(read(dir.path()), Err(Error::Parse { .. })));
+    }
 }

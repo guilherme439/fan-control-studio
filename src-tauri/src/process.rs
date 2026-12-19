@@ -6,7 +6,7 @@
 //! was started (same program, same arguments), so a user who runs it with
 //! `--cli`, or as a service, keeps running it that way.
 
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -265,17 +265,20 @@ pub fn run_and_wait(install: &Installation, args: &[&str], owner: Option<isize>,
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
-    let mut child = cmd.spawn().map_err(|e| Error::io(format!("Could not run {program}"), e))?;
+    let child = cmd.spawn().map_err(|e| Error::io(format!("Could not run {program}"), e))?;
+    wait_for(child, timeout)
+}
+
+/// Waits for fan-control, started with its error output piped, to finish.
+/// A failure is reported with the last line it printed.
+fn wait_for(mut child: Child, timeout: Duration) -> Result<()> {
+    let output = child.stderr.take().map(read_in_background);
     let deadline = Instant::now() + timeout;
     loop {
         match child.try_wait().map_err(|e| Error::io("Could not wait for fan-control", e))? {
             Some(status) if status.success() => return Ok(()),
             Some(status) => {
-                let mut stderr = String::new();
-                if let Some(mut pipe) = child.stderr.take() {
-                    use std::io::Read;
-                    let _ = pipe.read_to_string(&mut stderr);
-                }
+                let stderr = output.map(|o| o.finish()).unwrap_or_default();
                 let last = stderr.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim().to_string();
                 return Err(Error::msg(format!("fan-control exited with {status}{}{last}", if last.is_empty() { "" } else { ": " })));
             }
@@ -285,6 +288,45 @@ pub fn run_and_wait(install: &Installation, args: &[&str], owner: Option<isize>,
             }
             None => std::thread::sleep(Duration::from_millis(100)),
         }
+    }
+}
+
+/// A program's output, read as it comes: one whose output nobody reads stops
+/// when the pipe fills, and never finishes.
+struct BackgroundOutput {
+    /// The end of the output, at most [`OUTPUT_KEPT`] bytes.
+    tail: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
+    done: std::sync::mpsc::Receiver<()>,
+}
+
+const OUTPUT_KEPT: usize = 64 * 1024;
+
+fn read_in_background(mut pipe: impl std::io::Read + Send + 'static) -> BackgroundOutput {
+    let tail = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (finished, done) = std::sync::mpsc::channel();
+    let writer = tail.clone();
+    std::thread::spawn(move || {
+        let mut chunk = [0u8; 8192];
+        while let Ok(n) = pipe.read(&mut chunk) {
+            if n == 0 {
+                break;
+            }
+            let mut tail = writer.lock().unwrap();
+            tail.extend_from_slice(&chunk[..n]);
+            let excess = tail.len().saturating_sub(OUTPUT_KEPT);
+            tail.drain(..excess);
+        }
+        let _ = finished.send(());
+    });
+    BackgroundOutput { tail, done }
+}
+
+impl BackgroundOutput {
+    /// What the program printed. A helper it started may still hold the pipe
+    /// open, so this waits for the end only briefly.
+    fn finish(self) -> String {
+        let _ = self.done.recv_timeout(Duration::from_secs(2));
+        String::from_utf8_lossy(&self.tail.lock().unwrap()).into_owned()
     }
 }
 
@@ -434,5 +476,115 @@ mod tests {
         assert!(is_fan_control("FAN-CONTROL.EXE"));
         assert!(!is_fan_control("LibreHardwareMonitorWrapper.exe"));
         assert!(!is_fan_control("fan-control-studio.exe"));
+    }
+
+    #[test]
+    fn starts_the_program_file_when_the_command_line_names_it_relatively() {
+        let previous = RunningInstance {
+            exe: Some("/usr/local/bin/fan-control".into()),
+            ..running(&["fan-control", "--cli"])
+        };
+        let command = launch_command(&install(InstallKind::Native), Some(&previous), "quiet").unwrap();
+        assert_eq!(command, strings(&["/usr/local/bin/fan-control", "--cli"]));
+    }
+
+    #[test]
+    fn cannot_start_what_it_cannot_find() {
+        let mut nowhere = install(InstallKind::Native);
+        nowhere.launch = None;
+        assert_eq!(launch_command(&nowhere, None, "quiet"), None);
+        assert_eq!(launch_command(&nowhere, Some(&running(&[])), "quiet"), None);
+    }
+
+    /// A harmless stand-in for fan-control: a shell running `script`, with
+    /// its error output piped as `run_and_wait` pipes fan-control's.
+    fn shell(script: &str) -> Child {
+        #[cfg(windows)]
+        let mut command = {
+            // cmd parses its own command line; Rust's quoting would get in the way.
+            use std::os::windows::process::CommandExt;
+            let mut c = Command::new("cmd");
+            c.arg("/C").raw_arg(script);
+            c
+        };
+        #[cfg(not(windows))]
+        let mut command = {
+            let mut c = Command::new("sh");
+            c.arg("-c").arg(script);
+            c
+        };
+        command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().unwrap()
+    }
+
+    #[test]
+    fn waiting_reports_a_failure_with_the_last_line_printed() {
+        assert!(wait_for(shell("exit 0"), Duration::from_secs(20)).is_ok());
+
+        let script = if cfg!(windows) {
+            "echo starting 1>&2 & echo no driver found 1>&2 & exit 3"
+        } else {
+            "echo starting >&2; echo no driver found >&2; exit 3"
+        };
+        let error = wait_for(shell(script), Duration::from_secs(20)).unwrap_err().to_string();
+        assert!(error.starts_with("fan-control exited with "), "{error}");
+        assert!(error.contains('3'), "the exit code: {error}");
+        assert!(error.ends_with(": no driver found"), "{error}");
+    }
+
+    #[test]
+    fn waiting_gives_up_and_stops_a_program_that_hangs() {
+        let mut command = if cfg!(windows) {
+            let mut c = Command::new("ping");
+            c.args(["-n", "30", "127.0.0.1"]);
+            c
+        } else {
+            let mut c = Command::new("sleep");
+            c.arg("30");
+            c
+        };
+        let child = command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().unwrap();
+        let pid = Pid::from_u32(child.id());
+        let started = Instant::now();
+
+        let error = wait_for(child, Duration::from_millis(300)).unwrap_err().to_string();
+        assert!(error.contains("did not finish"), "{error}");
+        assert!(started.elapsed() < Duration::from_secs(10));
+        assert!(wait_until_gone(&[pid.as_u32()], Duration::from_secs(5)), "it is stopped, not left running");
+    }
+
+    #[test]
+    fn waiting_survives_a_program_that_prints_a_lot() {
+        // More than a pipe holds: if nobody reads it, the program blocks
+        // writing and never finishes.
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("log.txt");
+        let mut text = "warning: a sensor could not be read\n".repeat(20_000);
+        text.push_str("the last line\n");
+        std::fs::write(&file, text).unwrap();
+        let script = if cfg!(windows) {
+            format!("type \"{}\" 1>&2 & exit 1", file.display())
+        } else {
+            format!("cat '{}' >&2; exit 1", file.display())
+        };
+
+        let error = wait_for(shell(&script), Duration::from_secs(20)).unwrap_err().to_string();
+        assert!(error.ends_with(": the last line"), "{}", &error[..error.len().min(300)]);
+    }
+
+    #[test]
+    fn waiting_does_not_hang_on_a_helper_that_keeps_the_output_open() {
+        // fan-control starts a hardware helper on Windows, which inherits its
+        // output and can outlive it. The helper here lives ten seconds;
+        // waiting for it is bounded to two.
+        let script = if cfg!(windows) {
+            "start /b ping -n 11 127.0.0.1 >nul & echo no driver found 1>&2 & exit 1"
+        } else {
+            "sleep 10 & echo no driver found >&2; exit 1"
+        };
+        let child = shell(script);
+        let started = Instant::now();
+        let error = wait_for(child, Duration::from_secs(20)).unwrap_err().to_string();
+        assert!(error.ends_with(": no driver found"), "{error}");
+        assert!(started.elapsed() < Duration::from_secs(8), "took {:?}", started.elapsed());
     }
 }

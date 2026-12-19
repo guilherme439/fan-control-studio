@@ -14,7 +14,7 @@ mod process;
 mod settings;
 mod store;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use serde::Serialize;
@@ -143,14 +143,15 @@ async fn delete_config(app: AppHandle, state: State<'_, AppState>, install_id: S
 #[tauri::command]
 async fn rename_config(state: State<'_, AppState>, install_id: String, from: String, to: String) -> Result<()> {
     let install = find_install(&state, &install_id)?;
-    blocking(move || {
-        store::rename(&install.config_dir, &from, &to)?;
-        if settings::read(&install.config_dir)?.current_config.as_deref() == Some(from.as_str()) {
-            settings::set_current_config(&install.config_dir, Some(&to))?;
-        }
-        Ok(())
-    })
-    .await
+    blocking(move || rename_configuration(&install.config_dir, &from, &to)).await
+}
+
+fn rename_configuration(config_dir: &Path, from: &str, to: &str) -> Result<()> {
+    store::rename(config_dir, from, to)?;
+    if settings::read(config_dir)?.current_config.as_deref() == Some(from) {
+        settings::set_current_config(config_dir, Some(to))?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -211,7 +212,7 @@ async fn open_folder(app: AppHandle, state: State<'_, AppState>, install_id: Str
 /// Opens a web page in the browser: fan-control's, from the welcome screen.
 #[tauri::command]
 async fn open_url(url: String) -> Result<()> {
-    if !url.starts_with("https://") || url.chars().any(|c| c.is_whitespace() || c == '"') {
+    if !is_web_address(&url) {
         return Err(Error::msg("Only web addresses can be opened"));
     }
     #[cfg(windows)]
@@ -227,6 +228,13 @@ async fn open_url(url: String) -> Result<()> {
         c
     };
     command.spawn().map(|_| ()).map_err(|e| Error::io("Could not open the browser", e))
+}
+
+/// Whether `url` is safe to hand to the system's opener: a secure web
+/// address, not a file, a program or another scheme's handler, and nothing
+/// that could split into a second argument.
+fn is_web_address(url: &str) -> bool {
+    url.starts_with("https://") && !url.chars().any(|c| c.is_whitespace() || c == '"')
 }
 
 fn find_install(state: &AppState, id: &str) -> Result<Installation> {
@@ -297,4 +305,62 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Fan Control Studio");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opens_only_secure_web_addresses() {
+        for ok in ["https://github.com/wiiznokes/fan-control", "https://github.com/wiiznokes/fan-control#installation?x=1&y=2"] {
+            assert!(is_web_address(ok), "{ok}");
+        }
+        for bad in [
+            "http://example.com",
+            "file:///C:/Windows/System32/calc.exe",
+            "C:\\Windows\\System32\\calc.exe",
+            "javascript:alert(1)",
+            "ms-settings:privacy",
+            "https://example.com/ calc.exe",
+            "https://example.com/\"--x",
+            "https://example.com/\ncalc",
+            " https://example.com",
+        ] {
+            assert!(!is_web_address(bad), "{bad:?}");
+        }
+    }
+
+    fn settings_naming(dir: &Path, current: &str) {
+        std::fs::write(dir.join("settings.toml"), format!("theme = \"Dark\"\ncurrent_config = \"{current}\"\n")).unwrap();
+    }
+
+    #[test]
+    fn renaming_the_configuration_in_use_keeps_fan_control_on_it() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("quiet.toml"), "").unwrap();
+        settings_naming(dir.path(), "quiet");
+
+        rename_configuration(dir.path(), "quiet", "night").unwrap();
+
+        assert!(dir.path().join("night.toml").is_file());
+        assert_eq!(settings::read(dir.path()).unwrap().current_config.as_deref(), Some("night"));
+    }
+
+    #[test]
+    fn renaming_another_configuration_leaves_fan_controls_choice_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("quiet.toml"), "").unwrap();
+        std::fs::write(dir.path().join("loud.toml"), "").unwrap();
+        settings_naming(dir.path(), "quiet");
+        let before = std::fs::read_to_string(dir.path().join("settings.toml")).unwrap();
+
+        rename_configuration(dir.path(), "loud", "gaming").unwrap();
+        assert_eq!(std::fs::read_to_string(dir.path().join("settings.toml")).unwrap(), before);
+
+        // A rename that fails leaves the settings pointing where they did.
+        assert!(rename_configuration(dir.path(), "quiet", "gaming").is_err());
+        assert_eq!(settings::read(dir.path()).unwrap().current_config.as_deref(), Some("quiet"));
+        assert!(dir.path().join("quiet.toml").is_file());
+    }
 }

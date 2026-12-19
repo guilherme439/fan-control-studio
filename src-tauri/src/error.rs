@@ -65,3 +65,42 @@ impl Serialize for Error {
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The interface matches on `kind` (src/lib/types.ts `ErrorKind`): a
+    /// renamed kind would silently turn a conflict into a plain red error.
+    #[test]
+    fn reaches_the_interface_as_the_kinds_it_matches_on() {
+        let json = |e: Error| serde_json::to_value(e).unwrap();
+        let cases = [
+            (Error::msg("x"), "message"),
+            (Error::io("x", std::io::Error::other("y")), "io"),
+            (Error::Parse { file: "f".into(), message: "m".into() }, "parse"),
+            (Error::Conflict("quiet".into()), "conflict"),
+            (Error::AlreadyExists("quiet".into()), "alreadyExists"),
+            (Error::ElevationCancelled, "elevationCancelled"),
+        ];
+        for (error, kind) in cases {
+            let value = json(error);
+            let object = value.as_object().unwrap();
+            assert_eq!(object.len(), 2, "only kind and message: {value}");
+            assert_eq!(value["kind"], kind);
+            assert!(value["message"].as_str().is_some_and(|m| !m.is_empty()), "{value}");
+        }
+    }
+
+    #[test]
+    fn messages_say_what_failed_and_why() {
+        let io = Error::io("Could not read quiet.toml", std::io::Error::from(std::io::ErrorKind::NotFound));
+        let message = serde_json::to_value(io).unwrap()["message"].as_str().unwrap().to_string();
+        assert!(message.starts_with("Could not read quiet.toml: "), "{message}");
+        assert!(message.len() > "Could not read quiet.toml: ".len(), "the system's reason follows: {message}");
+
+        let parse = Error::Parse { file: "quiet.toml".into(), message: "expected `=`".into() };
+        assert_eq!(parse.to_string(), "quiet.toml is not a valid fan-control file: expected `=`");
+        assert_eq!(Error::Conflict("quiet".into()).to_string(), "\"quiet\" was changed by another program since it was opened");
+    }
+}

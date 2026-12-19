@@ -482,4 +482,79 @@ name = "x"
         let err = Config::parse("[[Graph]]\nname = 3\n", "broken.toml").unwrap_err();
         assert!(err.to_string().contains("broken.toml"), "{err}");
     }
+
+    #[test]
+    fn reads_graph_points_written_as_blocks() {
+        // The other way TOML spells a list of tables, as a generic TOML
+        // writer (or a hand edit) lays it out.
+        let text = r#"
+[[Graph]]
+name = "curve"
+input = "CPU"
+
+[[Graph.coord]]
+temp = 30
+percent = 20
+
+[[Graph.coord]]
+temp = 70
+percent = 100
+"#;
+        let config = Config::parse(text, "blocks.toml").unwrap();
+        assert_eq!(config.graphs[0].coords, [Coord { temp: 30, percent: 20 }, Coord { temp: 70, percent: 100 }]);
+        assert!(config.graphs[0].extra.is_empty());
+    }
+
+    #[test]
+    fn refuses_exactly_the_values_outside_fan_controls_number_types() {
+        let base = Config::parse(EVERY_TYPE, "every.toml").unwrap();
+        type Edit = fn(&mut Config, i64);
+        // fan-control's u8 fields: temperatures and speeds.
+        let bytes: [(&str, Edit); 10] = [
+            ("point temperature", |c, v| c.graphs[0].coords[1].temp = v),
+            ("point speed", |c, v| c.graphs[0].coords[1].percent = v),
+            ("minTemp", |c, v| c.linears[0].min_temp = v),
+            ("minSpeed", |c, v| c.linears[0].min_speed = v),
+            ("maxTemp", |c, v| c.linears[0].max_temp = v),
+            ("maxSpeed", |c, v| c.linears[0].max_speed = v),
+            ("idleTemp", |c, v| c.targets[0].idle_temp = v),
+            ("idleSpeed", |c, v| c.targets[0].idle_speed = v),
+            ("loadTemp", |c, v| c.targets[0].load_temp = v),
+            ("loadSpeed", |c, v| c.targets[0].load_speed = v),
+        ];
+        for (what, edit) in bytes {
+            for (value, loads) in [(0, true), (255, true), (-1, false), (256, false)] {
+                let mut config = base.clone();
+                edit(&mut config, value);
+                assert_eq!(config.check().is_ok(), loads, "{what} = {value}");
+            }
+        }
+        // A fixed speed is a u16.
+        for (value, loads) in [(0, true), (65535, true), (-1, false), (65536, false)] {
+            let mut config = base.clone();
+            config.flats[0].value = value;
+            assert_eq!(config.check().is_ok(), loads, "fixed speed = {value}");
+        }
+    }
+
+    #[test]
+    fn names_with_quotes_backslashes_and_any_script_survive_a_save() {
+        let mut config = Config::parse(EVERY_TYPE, "every.toml").unwrap();
+        for name in ["Fan \"A\" \\ left", "Ventilador ção", "CPU 風扇", "tab\there"] {
+            config.controls[0].name = name.to_string();
+            config.temps[0].name = name.to_string();
+            config.linears[0].input = Some(name.to_string());
+            let again = Config::parse(&config.to_toml().unwrap(), "x").unwrap();
+            assert_eq!(again, config, "{name:?}");
+        }
+    }
+
+    #[test]
+    fn writes_an_empty_configuration_with_every_list_as_fan_control_does() {
+        let written = Config::default().to_toml().unwrap();
+        for key in ["Control", "Fan", "Temp", "CustomTemp", "Graph", "Flat", "Linear", "Target"] {
+            assert!(written.contains(&format!("{key} = []\n")), "{key}: {written}");
+        }
+        assert_eq!(Config::parse(&written, "x").unwrap(), Config::default());
+    }
 }
