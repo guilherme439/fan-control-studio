@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   addBehavior,
   addControl,
+  completeConfig,
   configFromHardware,
   convertLinearToGraph,
   duplicateBehavior,
@@ -14,7 +15,7 @@ import {
   usersOf,
 } from './model'
 import { graphSpeed, linearSpeed } from './evaluate'
-import type { Config, HardwareList } from './types'
+import type { Config, HardwareList, Linear } from './types'
 
 function sample(): Config {
   const config = emptyConfig()
@@ -38,6 +39,13 @@ describe('names', () => {
     expect(uniqueName(config, 'CPU')).toBe('CPU 3')
   })
 
+  it('names an item with a blank name "Unnamed", never an empty name', () => {
+    const config = sample()
+    expect(uniqueName(config, '   ')).toBe('Unnamed')
+    config.Flat.push({ name: 'Unnamed', value: 50 })
+    expect(uniqueName(config, '')).toBe('Unnamed 2')
+  })
+
   it('resolves a shared name the way fan-control does: temperatures before fans outputs', () => {
     const config = sample()
     config.Control.push({ name: 'CPU', active: false })
@@ -58,6 +66,29 @@ describe('renameNode', () => {
     renameNode(config, { kind: 'Graph', index: 0 }, 'Quiet')
     expect(config.Control[1].input).toBe('Quiet')
   })
+
+  it('renames every mention in a combination that lists a sensor twice', () => {
+    const config = sample()
+    config.CustomTemp[0].inputs = ['CPU', 'GPU', 'CPU']
+    renameNode(config, { kind: 'Temp', index: 0 }, 'Processor')
+    expect(config.CustomTemp[0].inputs).toEqual(['Processor', 'GPU', 'Processor'])
+  })
+
+  it('leaves links alone when renaming the one of two same-named items they do not reach', () => {
+    const config = sample()
+    // fan-control resolves "CPU" to the Temp, so the Linear and the
+    // combination follow the Temp, not this Flat.
+    config.Flat.push({ name: 'CPU', value: 50 })
+    renameNode(config, { kind: 'Flat', index: 0 }, 'Pump')
+    expect(config.Linear[0].input).toBe('CPU')
+    expect(config.CustomTemp[0].inputs).toEqual(['CPU', 'GPU'])
+
+    // Renaming the one they do reach takes them along.
+    config.Flat[0].name = 'CPU'
+    renameNode(config, { kind: 'Temp', index: 0 }, 'Processor')
+    expect(config.Linear[0].input).toBe('Processor')
+    expect(config.Flat[0].name).toBe('CPU')
+  })
 })
 
 describe('removeNode', () => {
@@ -67,6 +98,17 @@ describe('removeNode', () => {
     expect(config.CustomTemp[0].inputs).toEqual(['CPU'])
     removeNode(config, { kind: 'Linear', index: 0 })
     expect(config.Control[0].input).toBeUndefined()
+  })
+
+  it('unlinks every fan using a removed behavior, and every mention in a combination', () => {
+    const config = sample()
+    config.Control[0].input = 'Case curve'
+    config.CustomTemp[0].inputs = ['GPU', 'CPU', 'GPU']
+    removeNode(config, { kind: 'Graph', index: 0 })
+    expect(config.Control.map((c) => c.input)).toEqual([undefined, undefined])
+    expect(config.Control.every((c) => !('input' in c))).toBe(true)
+    removeNode(config, { kind: 'Temp', index: 1 })
+    expect(config.CustomTemp[0].inputs).toEqual(['CPU'])
   })
 
   it('keeps links that another item of the same name still answers', () => {
@@ -101,6 +143,41 @@ describe('behaviors', () => {
     expect(config.Graph[1].name).toBe('Case curve copy')
     config.Graph[1].coord[0].percent = 99
     expect(config.Graph[0].coord[0].percent).toBe(30)
+  })
+
+  it('names a copy of a copy, and a second copy, without clashing', () => {
+    const config = sample()
+    duplicateBehavior(config, { kind: 'Graph', index: 0 })
+    duplicateBehavior(config, { kind: 'Graph', index: 0 })
+    duplicateBehavior(config, { kind: 'Graph', index: 1 })
+    expect(config.Graph.map((g) => g.name)).toEqual(['Case curve', 'Case curve copy 2', 'Case curve copy 2 copy', 'Case curve copy'])
+  })
+
+  it('turns any Linear fan-control runs as written into a Graph with the same speed at every temperature', () => {
+    // Every shape fan-control keeps on load: rising, flat, and a step (both
+    // temperatures equal), including at the ends of the range.
+    const shapes: Omit<Linear, 'name'>[] = [
+      { minTemp: 40, minSpeed: 20, maxTemp: 80, maxSpeed: 100 },
+      { minTemp: 0, minSpeed: 0, maxTemp: 100, maxSpeed: 100 },
+      { minTemp: 30, minSpeed: 50, maxTemp: 31, maxSpeed: 51 },
+      { minTemp: 50, minSpeed: 60, maxTemp: 90, maxSpeed: 60 },
+      { minTemp: 60, minSpeed: 20, maxTemp: 60, maxSpeed: 90 },
+      { minTemp: 100, minSpeed: 10, maxTemp: 100, maxSpeed: 100 },
+      { minTemp: 0, minSpeed: 30, maxTemp: 0, maxSpeed: 70 },
+      { minTemp: 255, minSpeed: 40, maxTemp: 255, maxSpeed: 100 },
+    ]
+    for (const shape of shapes) {
+      const config = emptyConfig()
+      const linear: Linear = { name: 'L', input: 'CPU', ...shape }
+      config.Linear.push({ ...linear })
+      const graph = config.Graph[convertLinearToGraph(config, 0).index]
+      expect(graph.input).toBe('CPU')
+      // Points fan-control keeps as given: no two at one temperature.
+      expect(new Set(graph.coord.map((c) => c.temp)).size).toBe(graph.coord.length)
+      for (let t = 0; t <= 255; t++) {
+        expect(graphSpeed(graph, t), `${JSON.stringify(shape)} at ${t} °C`).toBe(linearSpeed(linear, t))
+      }
+    }
   })
 
   it('turns a Linear into the Graph that behaves the same', () => {
@@ -148,6 +225,30 @@ describe('hardware', () => {
     ])
     expect(config.Fan[0].name).toBe('CPU Fan speed')
     expect(configFromHardware(null)).toEqual(emptyConfig())
+  })
+
+  it('gives fan outputs and speed sensors that share a name different names', () => {
+    const config = configFromHardware({
+      Control: [
+        { name: 'Fan #1', id: '/lpc/a/0/control/0' },
+        { name: 'Fan #1', id: '/lpc/b/0/control/0' },
+      ],
+      Fan: [
+        { name: 'Fan #1', id: '/lpc/a/0/fan/0' },
+        { name: 'Fan #1', id: '/lpc/b/0/fan/0' },
+      ],
+      Temp: [],
+    })
+    const names = [...config.Control, ...config.Fan].map((i) => i.name)
+    expect(names).toEqual(['Fan #1', 'Fan #1 2', 'Fan #1 speed', 'Fan #1 speed 2'])
+  })
+
+  it('fills in the lists a file leaves out, keeping the ones it has', () => {
+    const control = { name: 'CPU Fan', active: true }
+    const config = completeConfig({ Control: [control] })
+    expect(config.Control).toEqual([control])
+    expect(Object.keys(config).sort()).toEqual(Object.keys(emptyConfig()).sort())
+    expect(config.Graph).toEqual([])
   })
 
   it('adds a fan output, switched on', () => {

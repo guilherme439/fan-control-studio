@@ -28,10 +28,17 @@ export type DialogRequest =
 class Dialogs {
   current = $state<DialogRequest | null>(null)
 
+  /** Shows a question. One still open is dismissed (its caller gets null),
+   * so no caller is left waiting on a question nobody can see any more. */
+  #show(request: DialogRequest) {
+    this.current?.resolve(null)
+    this.current = request
+  }
+
   /** Asks to pick one of `choices`; null if dismissed. */
   choose<T extends string>(title: string, message: string, choices: Choice<T>[]): Promise<T | null> {
     return new Promise((resolve) => {
-      this.current = {
+      this.#show({
         type: 'choice',
         title,
         message,
@@ -40,7 +47,7 @@ class Dialogs {
           this.current = null
           resolve(v as T | null)
         },
-      }
+      })
     })
   }
 
@@ -62,7 +69,7 @@ class Dialogs {
     validate?: (value: string) => string | null
   }): Promise<string | null> {
     return new Promise((resolve) => {
-      this.current = {
+      this.#show({
         type: 'prompt',
         title: options.title,
         message: options.message,
@@ -74,7 +81,7 @@ class Dialogs {
           this.current = null
           resolve(v)
         },
-      }
+      })
     })
   }
 }

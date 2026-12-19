@@ -33,6 +33,17 @@ describe('graphSpeed', () => {
     expect(graphSpeed({ coord: [...graph.coord].reverse() }, 22)).toBe(26)
   })
 
+  it('uses the first of two points at one temperature, and caps speeds at 100', () => {
+    const coord = [
+      { temp: 60, percent: 120 },
+      { temp: 30, percent: 20 },
+      { temp: 60, percent: 40 },
+    ]
+    expect(graphSpeed({ coord }, 60)).toBe(100)
+    expect(graphSpeed({ coord }, 90)).toBe(100)
+    expect(graphSpeed({ coord }, 45)).toBe(60)
+  })
+
   it('is constant with one point and nothing with none', () => {
     expect(graphSpeed({ coord: [{ temp: 50, percent: 40 }] }, 10)).toBe(40)
     expect(graphSpeed({ coord: [{ temp: 50, percent: 40 }] }, 90)).toBe(40)
@@ -72,6 +83,25 @@ describe('targetStep', () => {
     expect(targetStep(target, state, 30)).toBe(10)
     expect(targetStep(target, state, 55)).toBe(10)
     expect(targetStep(target, state, 70)).toBe(100)
+  })
+
+  it('keeps its speed through the band between the two temperatures, whichever way it came in', () => {
+    // fan-control starts in the load state.
+    const state = { idle: false }
+    const run = (temps: number[]) => temps.map((t) => targetStep(target, state, t))
+    expect(run([65, 50, 41])).toEqual([100, 100, 100]) // falling, still above idle
+    expect(run([40])).toEqual([10]) // at idleTemp: back to idle
+    expect(run([45, 60, 69])).toEqual([10, 10, 10]) // rising through the band
+    expect(run([70])).toEqual([100]) // at loadTemp: load
+    expect(run([69, 50, 41, 40, 39])).toEqual([100, 100, 100, 10, 10])
+  })
+
+  it('works on fractional temperatures, as sensors report them', () => {
+    const state = { idle: true }
+    expect(targetStep(target, state, 69.9)).toBe(10)
+    expect(targetStep(target, state, 70.1)).toBe(100)
+    expect(targetStep(target, state, 40.1)).toBe(100)
+    expect(targetStep(target, state, 39.9)).toBe(10)
   })
 })
 

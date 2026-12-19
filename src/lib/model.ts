@@ -188,13 +188,14 @@ export function duplicateBehavior(config: Config, ref: NodeRef): NodeRef {
 
 /** A Linear as the Graph that behaves the same: its two points. */
 export function linearToGraph(linear: Linear): Graph {
-  const graph: Graph = {
-    name: linear.name,
-    coord: [
-      { temp: linear.minTemp, percent: linear.minSpeed },
-      { temp: linear.maxTemp, percent: linear.maxSpeed },
-    ],
-  }
+  const coord = [{ temp: linear.minTemp, percent: linear.minSpeed }]
+  if (linear.maxTemp !== linear.minTemp) coord.push({ temp: linear.maxTemp, percent: linear.maxSpeed })
+  // With both temperatures the same, a Linear is a step: its start speed up
+  // to that temperature, its end speed above it. Two points at one
+  // temperature would collapse into one, so the end goes a degree higher
+  // (at 255 °C there is no higher: the start speed is all it ever runs).
+  else if (linear.maxTemp < 255) coord.push({ temp: linear.maxTemp + 1, percent: linear.maxSpeed })
+  const graph: Graph = { name: linear.name, coord }
   if (linear.input) graph.input = linear.input
   return graph
 }
