@@ -34,7 +34,7 @@
     <div class="empty">
       <Icon name="curve" size={40} stroke={1.4} />
       <h3>No curves yet</h3>
-      <p class="muted">A curve sets a fan's speed from a temperature. Make one, pick the temperature it follows, and choose the fans that follow it.</p>
+      <p class="muted">A curve sets a fan's speed from a temperature. Make one and pick the temperature it follows, then choose it for your fans in the fan list.</p>
       <button class="btn primary" onclick={() => studio.edit((c) => void addBehavior(c, 'Graph'))}>
         <Icon name="plus" /> New curve
       </button>
@@ -61,7 +61,10 @@
   }
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(440px, 1fr));
+    /* As many columns as fit, none narrower than a card can be. auto-fill
+       keeps the empty columns, so one or two cards do not stretch across
+       the whole width. */
+    grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
     gap: 14px;
   }
   .empty {

@@ -44,6 +44,11 @@ class Studio {
   loadError = $state<string | null>(null)
   toasts = $state<Toast[]>([])
 
+  /** The tab shown: fans and curves, or every temperature. */
+  view = $state<'curves' | 'temperatures'>('curves')
+  /** An item to scroll to and highlight, set by [`reveal`]. */
+  revealed = $state<{ type: 'fan' | 'curve' | 'temperature'; name: string } | null>(null)
+
   past = $state<string[]>([])
   future = $state<string[]>([])
   #gestureStart: string | null = null
@@ -368,6 +373,19 @@ class Studio {
 
   openFolder(which: 'config' | 'backups') {
     if (this.installId) api.openFolder(this.installId, which).catch((e) => this.toast('error', errorMessage(e)))
+  }
+
+  /** Shows an item: switches to its tab, scrolls to it and highlights it. */
+  reveal(type: 'fan' | 'curve' | 'temperature', name: string) {
+    this.view = type === 'temperature' ? 'temperatures' : 'curves'
+    // A new object each time, so revealing the same item again still fires.
+    this.revealed = { type, name }
+    // Forgotten once shown, so the item is not shown again when it is next
+    // drawn (on coming back to its tab, say).
+    const shown = this.revealed
+    setTimeout(() => {
+      if (this.revealed === shown) this.revealed = null
+    }, 1700)
   }
 
   toast(tone: Toast['tone'], message: string, action?: Toast['action']) {

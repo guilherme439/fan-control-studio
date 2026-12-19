@@ -81,6 +81,17 @@ body {
   height: 100%;
 }
 
+/* Lines break where they read well: no lone word on a paragraph's last
+   line, and headings in lines of even length. */
+body {
+  text-wrap: pretty;
+}
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
 button,
 input,
 select {
@@ -155,6 +166,15 @@ select {
   width: 26px;
 }
 
+/* Holds what is inside on one line: a label and its value, a word and the
+   number it goes with. A row wraps between these, never inside one. */
+.keep {
+  display: inline-flex;
+  align-items: center;
+  gap: inherit;
+  white-space: nowrap;
+}
+
 /* Fields */
 
 .field {
@@ -184,14 +204,22 @@ select optgroup {
   color: var(--text);
 }
 input.field[type='number'] {
-  width: 64px;
+  width: 54px;
   font-variant-numeric: tabular-nums;
+}
+/* No spin buttons: they take room from the digits, and the arrow keys do
+   the same. */
+input.field[type='number']::-webkit-inner-spin-button,
+input.field[type='number']::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 
 .label {
   font-size: 12px;
   color: var(--muted);
   font-weight: 500;
+  white-space: nowrap;
 }
 
 .muted {
@@ -255,6 +283,20 @@ input.field[type='number'] {
 }
 .issue.error {
   color: var(--danger);
+}
+
+/* An item brought into view by studio.reveal. */
+.revealed {
+  animation: revealed 1.6s ease-out;
+}
+@keyframes revealed {
+  0%,
+  35% {
+    box-shadow: 0 0 0 3px var(--accent);
+  }
+  100% {
+    box-shadow: 0 0 0 3px transparent;
+  }
 }
 
 ::-webkit-scrollbar {

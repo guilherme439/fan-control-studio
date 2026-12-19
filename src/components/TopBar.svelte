@@ -139,7 +139,7 @@
     gap: 6px;
   }
   .config select {
-    width: 240px;
+    width: clamp(170px, 18vw, 240px);
     font-weight: 550;
   }
   .install {
@@ -190,5 +190,14 @@
     display: flex;
     align-items: center;
     gap: 6px;
+  }
+  /* A smaller window: the logo stands for the name, so the buttons fit. */
+  @media (max-width: 1180px) {
+    .title {
+      display: none;
+    }
+    .bar {
+      gap: 10px;
+    }
   }
 </style>

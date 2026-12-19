@@ -1,9 +1,11 @@
 <script lang="ts">
-  // The fan outputs (fan-control's Controls): which curve each follows.
+  // The fan outputs (fan-control's Controls): which curve sets each one's
+  // speed. Fans are linked to curves here, and only here.
 
   import { curveColor } from '../lib/colors'
   import { deviceOf, groupByDevice, shortName } from '../lib/hardware'
-  import { BEHAVIOR_LABELS, addControl, behaviors, emptyConfig, removeNode } from '../lib/model'
+  import { BEHAVIOR_LABELS, addControl, behaviors, emptyConfig, newBehavior, removeNode, uniqueName } from '../lib/model'
+  import { revealAs } from '../lib/reveal.svelte'
   import { studio } from '../lib/studio.svelte'
   import type { Control } from '../lib/types'
   import { issuesFor } from '../lib/validate'
@@ -28,7 +30,11 @@
     ]),
   )
 
+  /** The list's entry for making a new curve, rather than picking one. */
+  const NEW_CURVE = '\u0000new-curve'
+
   function setInput(index: number, value: string) {
+    if (value === NEW_CURVE) return newCurveFor(index)
     studio.edit((c) => {
       const control = c.Control[index]
       if (!value) delete control.input
@@ -38,6 +44,19 @@
         control.input = value
       }
     })
+  }
+
+  /** A new curve, named after the fan, which the fan then uses. */
+  function newCurveFor(index: number) {
+    let name = ''
+    studio.edit((c) => {
+      const control = c.Control[index]
+      name = uniqueName(c, `${control.name} curve`)
+      c.Graph.push(newBehavior('Graph', name) as (typeof c.Graph)[number])
+      control.input = name
+      control.active = true
+    })
+    studio.reveal('curve', name)
   }
 
   function setOutput(index: number, id: string) {
@@ -82,7 +101,7 @@
     {#each config.Control as control, index (index)}
       {@const color = control.input ? colorOf.get(control.input) : undefined}
       {@const issues = issuesFor(studio.issues, 'Control', index)}
-      <li class="fan" class:off={!control.active}>
+      <li class="fan" class:off={!control.active} {@attach revealAs('fan', control.name)}>
         <div class="top">
           <span class="dot" style:background={color ?? 'transparent'} style:border={color ? 'none' : '1.5px solid var(--border-strong)'}></span>
           <NameField value={control.name} nodeRef={{ kind: 'Control', index }} label="Fan name" />
@@ -98,15 +117,16 @@
           />
         </div>
         <label class="line">
-          <span class="label">Follows</span>
+          <span class="label">Curve</span>
           <select class="field" value={control.input ?? ''} onchange={(e) => setInput(index, e.currentTarget.value)}>
-            <option value="">Nothing (left alone)</option>
+            <option value="">None (left alone)</option>
             {#if control.input && !curves.some((b) => b.item.name === control.input)}
               <option value={control.input}>{control.input} (missing)</option>
             {/if}
             {#each curves as b (b.item.name)}
               <option value={b.item.name}>{b.item.name} · {BEHAVIOR_LABELS[b.ref.kind as keyof typeof BEHAVIOR_LABELS]}</option>
             {/each}
+            <option value={NEW_CURVE}>{curves.length ? '+ New curve…' : '+ New curve for this fan'}</option>
           </select>
         </label>
         <label class="line">
@@ -126,9 +146,6 @@
             {/each}
           </select>
         </label>
-        {#if !control.active}
-          <p class="note muted">Off · left to the motherboard</p>
-        {/if}
         {#each issues as issue, i (i)}
           <div class="issue {issue.severity}"><Icon name={issue.severity === 'error' ? 'error' : 'warning'} size={14} /><span>{issue.message}</span></div>
         {/each}
@@ -191,10 +208,6 @@
   .output {
     color: var(--text-2);
     font-size: 13px;
-  }
-  .note {
-    margin: 0 0 0 17px;
-    font-size: 12.5px;
   }
   .issue {
     margin-left: 17px;

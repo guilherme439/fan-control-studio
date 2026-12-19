@@ -1,9 +1,10 @@
 <script lang="ts">
-  // One behavior: its chart, the temperature it follows, the fans that
-  // follow it.
+  // One curve: its chart, the temperature it follows, and (in small print)
+  // the fans that use it. Fans are linked to curves in the fan list.
 
   import { describeTarget } from '../lib/evaluate'
   import { BEHAVIOR_LABELS, convertLinearToGraph, duplicateBehavior, emptyConfig, removeNode, type NodeRef } from '../lib/model'
+  import { revealAs } from '../lib/reveal.svelte'
   import { studio } from '../lib/studio.svelte'
   import type { Behavior, BehaviorKind, Flat, Graph, Linear, Target } from '../lib/types'
   import { issuesFor } from '../lib/validate'
@@ -12,7 +13,8 @@
   import Menu, { type MenuEntry } from './Menu.svelte'
   import NameField from './NameField.svelte'
   import NumberField from './NumberField.svelte'
-  import SourcePicker from './SourcePicker.svelte'
+  import Popover from './Popover.svelte'
+  import TemperaturePicker from './TemperaturePicker.svelte'
 
   let { nodeRef, item, color }: { nodeRef: NodeRef; item: Behavior; color: string } = $props()
 
@@ -20,8 +22,7 @@
   let selected = $state<number | null>(null)
 
   const config = $derived(studio.config ?? emptyConfig())
-  const followers = $derived(config.Control.map((c, index) => ({ c, index })).filter(({ c }) => c.input === item.name))
-  const others = $derived(config.Control.map((c, index) => ({ c, index })).filter(({ c }) => c.input !== item.name))
+  const users = $derived(config.Control.filter((c) => c.input === item.name))
   const issues = $derived(issuesFor(studio.issues, nodeRef.kind, nodeRef.index))
 
   const graph = $derived(kind === 'Graph' ? (item as Graph) : null)
@@ -29,6 +30,17 @@
   const target = $derived(kind === 'Target' ? (item as Target) : null)
   const flat = $derived(kind === 'Flat' ? (item as Flat) : null)
   const point = $derived(graph && selected !== null ? graph.coord[selected] : null)
+
+  let usersAnchor = $state<HTMLButtonElement>()
+  let usersOpen = $state(false)
+
+  /** "Used by CPU fan, Rear fan and 2 more". */
+  const usedBy = $derived.by(() => {
+    if (users.length === 0) return 'Not used by any fan'
+    const names = users.map((c) => c.name)
+    if (names.length <= 2) return `Used by ${names.join(' and ')}`
+    return `Used by ${names[0]}, ${names[1]} and ${names.length - 2} more`
+  })
 
   const menu: MenuEntry[] = $derived([
     { label: 'Duplicate', icon: 'copy', onclick: () => studio.edit((c) => duplicateBehavior(c, nodeRef)) },
@@ -98,21 +110,13 @@
     selected = graph.coord.findIndex((c) => c[field] === v)
   }
 
-  function follow(index: number) {
-    studio.edit((c) => {
-      c.Control[index].input = item.name
-      c.Control[index].active = true
-    })
-  }
-
-  function unfollow(index: number) {
-    studio.edit((c) => {
-      delete c.Control[index].input
-    })
+  function showFan(name: string) {
+    usersOpen = false
+    studio.reveal('fan', name)
   }
 </script>
 
-<article class="card" style:--curve={color}>
+<article class="card" style:--curve={color} {@attach revealAs('curve', item.name)}>
   <header>
     <span class="dot" style:background={color}></span>
     <NameField value={item.name} {nodeRef} label="Curve name" strong />
@@ -120,111 +124,122 @@
     <Menu items={menu} label="Curve actions" small />
   </header>
 
-  <CurveChart {kind} {item} {color} bind:selected />
+  <CurveChart
+    {kind}
+    {item}
+    {color}
+    bind:selected
+    caption={target ? describeTarget(target) : flat ? `Always ${Math.min(flat.value, 100)}%, whatever the temperature` : undefined}
+  />
 
   <div class="rows">
     {#if kind !== 'Flat'}
       <div class="row">
-        <span class="label"><Icon name="thermometer" size={14} /> Follows</span>
-        <SourcePicker
-          value={(item as Graph).input}
-          label="Temperature this curve follows"
-          assign={(_, name) => {
-            if (name === undefined) delete (item as Graph).input
-            else (item as Graph).input = name
-          }}
-        />
+        <span class="label">Temperature</span>
+        <div class="content">
+          <TemperaturePicker
+            value={(item as Graph).input}
+            label="Temperature this curve follows"
+            assign={(c, name) => {
+              // Through the edited config, so the change is part of the same
+              // step of history as anything the picker adds on the way.
+              const own = c[nodeRef.kind as 'Graph'][nodeRef.index]
+              if (name === undefined) delete own.input
+              else own.input = name
+            }}
+          />
+        </div>
       </div>
     {/if}
 
     {#if graph}
-      <div class="row">
+      <!-- The hint gives way first, then the button's word; the button
+           itself stays on this line. -->
+      <div class="row points" class:editing={point}>
         <span class="label">Point</span>
-        {#if point}
-          <NumberField value={point.temp} min={0} max={255} unit="°C" label="Point temperature" onchange={(v) => setPoint('temp', v)} />
-          <NumberField value={point.percent} min={0} max={100} unit="%" label="Point speed" onchange={(v) => setPoint('percent', v)} />
-          <button class="btn small ghost" onclick={removePoint} disabled={graph.coord.length <= 1}>
-            <Icon name="trash" size={14} /> Remove
-          </button>
-        {:else}
-          <span class="muted hint">{graph.coord.length} {graph.coord.length === 1 ? 'point' : 'points'} · select one to type exact values</span>
-        {/if}
-        <span class="grow"></span>
-        <button class="btn small" onclick={addPoint}><Icon name="plus" size={14} /> Point</button>
+        <div class="content">
+          {#if point}
+            <span class="keep">
+              <NumberField value={point.temp} min={0} max={255} unit="°C" label="Point temperature" onchange={(v) => setPoint('temp', v)} />
+              <NumberField value={point.percent} min={0} max={100} unit="%" label="Point speed" onchange={(v) => setPoint('percent', v)} />
+            </span>
+            <button
+              class="btn icon small ghost"
+              title="Remove this point"
+              aria-label="Remove this point"
+              onclick={removePoint}
+              disabled={graph.coord.length <= 1}
+            >
+              <Icon name="trash" size={14} />
+            </button>
+            <span class="grow"></span>
+          {:else}
+            <span class="muted hint">{graph.coord.length} {graph.coord.length === 1 ? 'point' : 'points'} · select one to edit it</span>
+          {/if}
+          <button class="btn small add" title="Add a point" onclick={addPoint}><Icon name="plus" size={14} /><span class="word">Point</span></button>
+        </div>
       </div>
     {:else if linear}
       <div class="row">
         <span class="label">Start</span>
-        <NumberField value={linear.minSpeed} min={0} max={linear.maxSpeed} unit="%" label="Start speed" onchange={(v) => studio.edit(() => (linear.minSpeed = v))} />
-        <span class="label to">up to</span>
-        <NumberField value={linear.minTemp} min={0} max={linear.maxTemp - 1} unit="°C" label="Start temperature" onchange={(v) => studio.edit(() => (linear.minTemp = v))} />
+        <div class="content">
+          <NumberField value={linear.minSpeed} min={0} max={linear.maxSpeed} unit="%" label="Start speed" onchange={(v) => studio.edit(() => (linear.minSpeed = v))} />
+          <span class="keep">
+            <span class="label to">up to</span>
+            <NumberField value={linear.minTemp} min={0} max={linear.maxTemp - 1} unit="°C" label="Start temperature" onchange={(v) => studio.edit(() => (linear.minTemp = v))} />
+          </span>
+        </div>
       </div>
       <div class="row">
         <span class="label">End</span>
-        <NumberField value={linear.maxSpeed} min={linear.minSpeed} max={100} unit="%" label="End speed" onchange={(v) => studio.edit(() => (linear.maxSpeed = v))} />
-        <span class="label to">from</span>
-        <NumberField value={linear.maxTemp} min={linear.minTemp + 1} max={255} unit="°C" label="End temperature" onchange={(v) => studio.edit(() => (linear.maxTemp = v))} />
+        <div class="content">
+          <NumberField value={linear.maxSpeed} min={linear.minSpeed} max={100} unit="%" label="End speed" onchange={(v) => studio.edit(() => (linear.maxSpeed = v))} />
+          <span class="keep">
+            <span class="label to">from</span>
+            <NumberField value={linear.maxTemp} min={linear.minTemp + 1} max={255} unit="°C" label="End temperature" onchange={(v) => studio.edit(() => (linear.maxTemp = v))} />
+          </span>
+        </div>
       </div>
     {:else if target}
       <div class="row">
         <span class="label">Idle</span>
-        <NumberField value={target.idleSpeed} min={0} max={100} unit="%" label="Idle speed" onchange={(v) => studio.edit(() => (target.idleSpeed = v))} />
-        <span class="label to">back at</span>
-        <NumberField value={target.idleTemp} min={0} max={target.loadTemp - 1} unit="°C" label="Idle temperature" onchange={(v) => studio.edit(() => (target.idleTemp = v))} />
+        <div class="content">
+          <NumberField value={target.idleSpeed} min={0} max={100} unit="%" label="Idle speed" onchange={(v) => studio.edit(() => (target.idleSpeed = v))} />
+          <span class="keep">
+            <span class="label to">back at</span>
+            <NumberField value={target.idleTemp} min={0} max={target.loadTemp - 1} unit="°C" label="Idle temperature" onchange={(v) => studio.edit(() => (target.idleTemp = v))} />
+          </span>
+        </div>
       </div>
       <div class="row">
         <span class="label">Load</span>
-        <NumberField value={target.loadSpeed} min={0} max={100} unit="%" label="Load speed" onchange={(v) => studio.edit(() => (target.loadSpeed = v))} />
-        <span class="label to">from</span>
-        <NumberField value={target.loadTemp} min={target.idleTemp + 1} max={255} unit="°C" label="Load temperature" onchange={(v) => studio.edit(() => (target.loadTemp = v))} />
+        <div class="content">
+          <NumberField value={target.loadSpeed} min={0} max={100} unit="%" label="Load speed" onchange={(v) => studio.edit(() => (target.loadSpeed = v))} />
+          <span class="keep">
+            <span class="label to">from</span>
+            <NumberField value={target.loadTemp} min={target.idleTemp + 1} max={255} unit="°C" label="Load temperature" onchange={(v) => studio.edit(() => (target.loadTemp = v))} />
+          </span>
+        </div>
       </div>
-      <p class="explain">{describeTarget(target)}</p>
     {:else if flat}
       <div class="row">
         <span class="label">Speed</span>
-        <input
-          class="slider"
-          type="range"
-          min="0"
-          max="100"
-          value={Math.min(flat.value, 100)}
-          aria-label="Fixed speed"
-          onpointerdown={() => studio.beginGesture()}
-          oninput={(e) => (flat.value = Number(e.currentTarget.value))}
-          onchange={() => studio.endGesture()}
-        />
-        <NumberField value={flat.value} min={0} max={100} unit="%" label="Fixed speed" onchange={(v) => studio.edit(() => (flat.value = v))} />
+        <div class="content">
+          <input
+            class="slider"
+            type="range"
+            min="0"
+            max="100"
+            value={Math.min(flat.value, 100)}
+            aria-label="Fixed speed"
+            onpointerdown={() => studio.beginGesture()}
+            oninput={(e) => (flat.value = Number(e.currentTarget.value))}
+            onchange={() => studio.endGesture()}
+          />
+          <NumberField value={flat.value} min={0} max={100} unit="%" label="Fixed speed" onchange={(v) => studio.edit(() => (flat.value = v))} />
+        </div>
       </div>
     {/if}
-
-    <div class="row fans">
-      <span class="label"><Icon name="fan" size={14} /> Fans</span>
-      <div class="chips">
-        {#each followers as { c, index } (index)}
-          <span class="chip" class:off={!c.active} title={c.active ? c.name : `${c.name} is switched off`}>
-            {c.name}
-            <button class="unlink" aria-label="Stop {c.name} following this curve" onclick={() => unfollow(index)}>
-              <Icon name="x" size={12} />
-            </button>
-          </span>
-        {:else}
-          <span class="muted hint">No fan follows this curve yet.</span>
-        {/each}
-        {#if others.length}
-          <Menu
-            label="Make a fan follow this curve"
-            icon="plus"
-            small
-            align="left"
-            items={others.map(({ c, index }) => ({
-              label: c.name,
-              hint: c.input ? `follows ${c.input}` : undefined,
-              onclick: () => follow(index),
-            }))}
-          />
-        {/if}
-      </div>
-    </div>
 
     {#each issues as issue, i (i)}
       <div class="issue {issue.severity}">
@@ -232,15 +247,45 @@
         <span>{issue.message}</span>
       </div>
     {/each}
+
+    <div class="foot">
+      {#if users.length}
+        <button bind:this={usersAnchor} class="users" aria-haspopup="dialog" aria-expanded={usersOpen} onclick={() => (usersOpen = !usersOpen)}>
+          <Icon name="fan" size={13} />
+          <span>{usedBy}</span>
+        </button>
+      {:else}
+        <span class="users none" title="Choose this curve for a fan in the fan list">
+          <Icon name="fan" size={13} />
+          <span>{usedBy}</span>
+        </span>
+      {/if}
+    </div>
   </div>
 </article>
 
+<Popover anchor={usersAnchor} bind:open={usersOpen} width={260} align="end" label="Fans using {item.name}">
+  <div class="fans">
+    <div class="fans-head">Fans using this curve</div>
+    {#each users as fan (fan.name)}
+      <button class="fan" onclick={() => showFan(fan.name)}>
+        <Icon name="fan" size={14} />
+        <span class="fan-name">{fan.name}</span>
+        {#if !fan.active}<span class="off">off</span>{/if}
+        <span class="go">Show</span>
+      </button>
+    {/each}
+    <p class="fans-note">Change which curve a fan uses in the fan list.</p>
+  </div>
+</Popover>
+
 <style>
   .card {
+    container: card / inline-size;
     display: flex;
     flex-direction: column;
     gap: 6px;
-    padding: 12px 14px 14px;
+    padding: 12px 14px 10px;
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--surface);
@@ -257,26 +302,60 @@
     color: var(--text-2);
   }
   .rows {
+    flex: 1;
     display: flex;
     flex-direction: column;
     gap: 8px;
   }
+  /* A label column, and the row's content, which wraps within its own
+     column. */
   .row {
+    display: grid;
+    grid-template-columns: var(--label-width) minmax(0, 1fr);
+    column-gap: 8px;
+    align-items: center;
+    min-height: 30px;
+  }
+  .content {
     display: flex;
     align-items: center;
-    gap: 8px;
-    min-height: 30px;
     flex-wrap: wrap;
+    gap: 6px 8px;
+    min-width: 0;
   }
-  .row > .label:first-child {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    width: 76px;
+  .rows {
+    --label-width: 84px;
+  }
+  .points .content {
+    flex-wrap: nowrap;
+  }
+  /* The words before the second value of a row ("back at", "from") take
+     the same width, right against their value, so the values line up from
+     row to row. */
+  .to {
+    min-width: 3.3em;
+    text-align: right;
+  }
+  .points .hint {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .add {
     flex: none;
   }
-  .to {
-    margin: 0 2px;
+  /* A narrow card: a narrower label column, and the add button keeps only
+     its + while a point's values are showing. */
+  @container card (max-width: 420px) {
+    .rows {
+      --label-width: 74px;
+    }
+    .points.editing .add {
+      width: 26px;
+      padding: 0;
+    }
+    .points.editing .add .word {
+      display: none;
+    }
   }
   .grow {
     flex: 1;
@@ -284,52 +363,101 @@
   .hint {
     font-size: 12.5px;
   }
-  .explain {
-    margin: 0 0 0 84px;
-    font-size: 12.5px;
-    color: var(--text-2);
-  }
   .slider {
     flex: 1;
     min-width: 120px;
     accent-color: var(--curve);
   }
-  .fans {
-    align-items: flex-start;
-  }
-  .fans > .label {
-    margin-top: 5px;
-  }
-  .chips {
+
+  /* At the bottom of the card, which may be taller than its content when
+     a card beside it needs more room. */
+  .foot {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    flex: 1;
-    min-width: 0;
-    min-height: 28px;
+    justify-content: flex-end;
+    margin-top: auto;
   }
-  .chips .chip {
-    height: 26px;
-    padding-right: 4px;
-    background: color-mix(in srgb, var(--curve) 18%, var(--surface-2));
-    color: var(--text);
-  }
-  .chip.off {
-    opacity: 0.55;
-    text-decoration: line-through;
-  }
-  .unlink {
+  .users {
     display: inline-flex;
-    padding: 2px;
+    align-items: center;
+    gap: 5px;
+    max-width: 100%;
+    padding: 2px 6px;
     border: 0;
-    border-radius: 50%;
+    border-radius: 6px;
     background: none;
     color: var(--muted);
+    font-size: 12px;
+  }
+  .users span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  button.users {
     cursor: pointer;
   }
-  .unlink:hover {
-    color: var(--text);
+  button.users:hover,
+  button.users[aria-expanded='true'] {
+    color: var(--text-2);
+    background: var(--surface-2);
+  }
+  .users.none {
+    opacity: 0.8;
+  }
+
+  .fans {
+    display: flex;
+    flex-direction: column;
+    padding: 6px;
+    overflow-y: auto;
+  }
+  .fans-head {
+    padding: 4px 8px 6px;
+    font-size: 11px;
+    font-weight: 650;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .fan {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 7px;
+    background: none;
+    color: var(--text-2);
+    text-align: left;
+    cursor: pointer;
+  }
+  .fan:hover {
     background: var(--surface-3);
+  }
+  .fan-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text);
+  }
+  .off {
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .go {
+    font-size: 12px;
+    color: var(--accent-strong);
+    opacity: 0;
+  }
+  .fan:hover .go,
+  .fan:focus-visible .go {
+    opacity: 1;
+  }
+  .fans-note {
+    margin: 6px 8px 2px;
+    font-size: 12px;
+    color: var(--muted);
   }
 </style>

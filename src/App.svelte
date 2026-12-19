@@ -6,7 +6,7 @@
   import DialogHost from './components/DialogHost.svelte'
   import FansPanel from './components/FansPanel.svelte'
   import Icon from './components/Icon.svelte'
-  import SourcesPanel from './components/SourcesPanel.svelte'
+  import TemperaturesView from './components/TemperaturesView.svelte'
   import Toasts from './components/Toasts.svelte'
   import TopBar from './components/TopBar.svelte'
   import Welcome from './components/Welcome.svelte'
@@ -14,6 +14,9 @@
   import { studio } from './lib/studio.svelte'
 
   let ready = $state(false)
+
+  /** Problems with temperatures, shown on their tab. */
+  const temperatureIssues = $derived(studio.issues.filter((i) => i.kind === 'Temp' || i.kind === 'CustomTemp'))
 
   onMount(() => {
     studio.init().finally(() => (ready = true))
@@ -69,20 +72,43 @@
     <main>
       <Banners />
       {#if studio.config}
-        <div class="columns">
-          <aside>
-            <FansPanel />
-            <SourcesPanel />
-          </aside>
-          <div class="center">
-            <CurvesPanel />
+        <nav class="tabs" aria-label="Views">
+          <button class="tab" class:on={studio.view === 'curves'} aria-current={studio.view === 'curves' ? 'page' : undefined} onclick={() => (studio.view = 'curves')}>
+            <Icon name="curve" size={16} /> Fans &amp; Curves
+          </button>
+          <button
+            class="tab"
+            class:on={studio.view === 'temperatures'}
+            aria-current={studio.view === 'temperatures' ? 'page' : undefined}
+            onclick={() => (studio.view = 'temperatures')}
+          >
+            <Icon name="flame" size={17} stroke={1.7} /> Temperatures &amp; Sensors
+            {#if temperatureIssues.length}
+              <span class="count warn" title="{temperatureIssues.length} {temperatureIssues.length === 1 ? 'problem' : 'problems'} with temperatures">
+                <Icon name="warning" size={12} />{temperatureIssues.length}
+              </span>
+            {/if}
+          </button>
+        </nav>
+        {#if studio.view === 'temperatures'}
+          <div class="view">
+            <TemperaturesView />
           </div>
-        </div>
+        {:else}
+          <div class="columns">
+            <aside>
+              <FansPanel />
+            </aside>
+            <div class="center">
+              <CurvesPanel />
+            </div>
+          </div>
+        {/if}
       {:else}
         <div class="none">
           <Icon name="fan" size={44} stroke={1.3} />
           <h2>No configuration yet</h2>
-          <p class="muted">A configuration tells fan-control which fans follow which curves. Start one with every fan output fan-control lists.</p>
+          <p class="muted">A configuration tells fan-control which curve sets each fan's speed. Start one with every fan output fan-control lists.</p>
           <button class="btn primary" onclick={() => studio.newConfig()}><Icon name="plus" /> New configuration</button>
         </div>
       {/if}
@@ -107,10 +133,58 @@
     min-height: 0;
     padding: 14px 16px 0;
   }
+  .tabs {
+    display: flex;
+    gap: 2px;
+    margin: -4px 0 -4px;
+    border-bottom: 1px solid var(--border);
+  }
+  .tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 36px;
+    padding: 0 12px;
+    margin-bottom: -1px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: none;
+    color: var(--muted);
+    font-weight: 550;
+    cursor: pointer;
+  }
+  .tab:hover {
+    color: var(--text-2);
+  }
+  .tab.on {
+    color: var(--text);
+    border-bottom-color: var(--accent);
+  }
+  .tab .count {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--muted);
+  }
+  .tab .count.warn {
+    background: var(--warn-soft);
+    color: var(--warn);
+  }
+  .view {
+    flex: 1;
+    min-height: 0;
+  }
   .columns {
     flex: 1;
     display: grid;
-    grid-template-columns: 340px 1fr;
+    /* The fan list gives up some width on smaller windows, so the curves
+       keep two columns. */
+    grid-template-columns: clamp(250px, 22vw, 340px) 1fr;
     gap: 16px;
     min-height: 0;
   }
@@ -118,6 +192,10 @@
   .center {
     min-height: 0;
     overflow-y: auto;
+    /* Room for the scrollbar is kept whether it shows or not. Otherwise its
+       appearing narrows the column, which can change the layout enough to
+       make it disappear again, over and over. */
+    scrollbar-gutter: stable;
     padding-bottom: 24px;
   }
   aside {

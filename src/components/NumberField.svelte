@@ -47,7 +47,7 @@
     gap: 4px;
   }
   input {
-    width: 58px;
+    width: 54px;
     text-align: right;
   }
   .unit {

@@ -64,14 +64,16 @@ export function validate(config: Config, hardware?: HardwareList | null): Issue[
   // Links.
   for (const kind of NODE_KINDS) {
     config[kind].forEach((item, index) => {
+      // A fan uses a curve; a curve follows a temperature.
+      const [does, can] = kind === 'Control' ? ['uses', 'use'] : ['follows', 'follow']
       for (const input of inputsOf(kind, item)) {
         const target = findByName(config, input)
         if (!target) {
-          add('warning', `"${item.name}" follows "${input}", which does not exist. fan-control will ignore the link.`, kind, index)
+          add('warning', `"${item.name}" ${does} "${input}", which does not exist. fan-control will ignore the link.`, kind, index)
         } else if (!ALLOWED_INPUTS[kind].includes(target.kind)) {
           add(
             'warning',
-            `"${item.name}" cannot follow "${input}" (a ${KIND_LABEL[target.kind].toLowerCase()}). fan-control will ignore the link.`,
+            `"${item.name}" cannot ${can} "${input}" (a ${KIND_LABEL[target.kind].toLowerCase()}). fan-control will ignore the link.`,
             kind,
             index,
           )

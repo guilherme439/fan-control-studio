@@ -73,5 +73,5 @@ export function targetStep(t: Target, state: TargetState, temp: number): number 
 
 /** A plain-language account of a Target, which a single line cannot draw. */
 export function describeTarget(t: Target): string {
-  return `Runs at ${t.idleSpeed}% until the temperature reaches ${t.loadTemp} °C, then at ${t.loadSpeed}% until it falls back to ${t.idleTemp} °C.`
+  return `${t.idleSpeed}% until ${t.loadTemp} °C, then ${t.loadSpeed}% until it falls to ${t.idleTemp} °C`
 }

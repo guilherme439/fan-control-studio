@@ -19,16 +19,27 @@
     item,
     color,
     selected = $bindable(null),
-  }: { kind: BehaviorKind; item: Behavior; color: string; selected?: number | null } = $props()
+    caption,
+  }: {
+    kind: BehaviorKind
+    item: Behavior
+    color: string
+    selected?: number | null
+    /** The line under the chart when the pointer is not on it; by default,
+     * how to edit it. */
+    caption?: string
+  } = $props()
 
   const uid = `chart-${++nextId}`
-  const H = 250
   const M = { l: 40, r: 16, t: 14, b: 28 }
 
   let width = $state(560)
   const W = $derived(Math.max(300, width))
+  /** Taller on a bigger card, within limits, so the chart keeps a pleasant
+   * shape at every card size. */
+  const H = $derived(Math.round(Math.min(320, Math.max(180, W * 0.58))))
   const plotW = $derived(W - M.l - M.r)
-  const plotH = H - M.t - M.b
+  const plotH = $derived(H - M.t - M.b)
 
   /** The widest temperature the chart shows: 100 °C, unless the curve
    * already goes past it. */
@@ -294,6 +305,7 @@
     viewBox="0 0 {W} {H}"
     width={W}
     height={H}
+    style:height="{H}px"
     role="application"
     aria-label="Fan speed by temperature. Drag the points to change it."
     tabindex="0"
@@ -413,7 +425,7 @@
     {/if}
   </svg>
   <div class="readout" aria-live="polite">
-    {#if readout}{readout.text}{:else if kind === 'Graph'}Drag points · double-click to add · right-click to remove{:else if kind === 'Flat'}Drag the line up or down{:else}Drag the points{/if}
+    {#if readout}{readout.text}{:else if caption}{caption}{:else if kind === 'Graph'}Drag points · double-click to add · right-click to remove{:else if kind === 'Flat'}Drag the line up or down{:else}Drag the points{/if}
   </div>
 </div>
 
@@ -422,10 +434,12 @@
     position: relative;
     width: 100%;
   }
+  /* Its height is set, not worked out from its width: while a new width
+     is being measured, a height from the old shape would be wrong for a
+     moment, and could change the layout around it. */
   svg {
     display: block;
     width: 100%;
-    height: auto;
     touch-action: none;
     user-select: none;
     border-radius: var(--radius-sm);
@@ -506,7 +520,9 @@
     font-variant-numeric: tabular-nums;
   }
   .readout {
-    height: 18px;
+    min-height: 18px;
+    line-height: 18px;
+    text-wrap: balance;
     margin-top: 2px;
     font-size: 12px;
     color: var(--muted);
