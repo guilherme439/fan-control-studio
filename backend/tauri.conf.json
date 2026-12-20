@@ -30,6 +30,7 @@
     "active": true,
     "targets": ["nsis", "deb", "rpm", "appimage"],
     "category": "Utility",
+    "publisher": "Guilherme Palma",
     "license": "GPL-3.0-only",
     "licenseFile": "../LICENSE",
     "copyright": "Copyright (C) 2026 Guilherme Palma",
