@@ -381,11 +381,9 @@
     align-items: center;
     gap: 8px;
   }
-  /* The fan's ⋮ button reaches into the right padding, above the handle there, so
-     its dots line up with the content's right edge, where the lists end. */
-  .top :global(.menu) {
-    position: relative;
-    margin-right: -12px;
+  /* A narrow ⋮ button, so the row ends close to its dots, where the lists end too. */
+  .top :global(.menu > .btn.icon) {
+    width: 18px;
   }
   .line {
     display: flex;
