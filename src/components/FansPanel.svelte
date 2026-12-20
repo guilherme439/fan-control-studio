@@ -73,6 +73,9 @@
     return `${shortName(output)} · ${deviceOf(output)}`
   }
 
+  /** How many rows of dots each drag handle shows. */
+  const GRIP_ROWS = 7
+
   /** The space between two cards, as the list's CSS sets it. */
   const CARD_GAP = 8
 
@@ -170,7 +173,12 @@
     onpointercancel={endMove}
     onkeydown={(e) => moveByKey(e, index)}
   >
-    <Icon name="grip" size={16} />
+    <svg width="8" height={GRIP_ROWS * 5} viewBox="0 0 8 {GRIP_ROWS * 5}" fill="currentColor" aria-hidden="true">
+      {#each { length: GRIP_ROWS } as _, row (row)}
+        <circle cx="1.5" cy={row * 5 + 2.5} r="1.3" />
+        <circle cx="6.5" cy={row * 5 + 2.5} r="1.3" />
+      {/each}
+    </svg>
   </button>
 {/snippet}
 
@@ -355,9 +363,6 @@
   .grip:last-child {
     border-radius: 0 calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0;
   }
-  .grip:hover {
-    background: var(--surface-3);
-  }
   .fan:hover .grip,
   .fan.lifted .grip,
   .grip:focus-visible {
@@ -374,10 +379,12 @@
     align-items: center;
     gap: 8px;
   }
+  /* The lists end under the fan's ⋮ dots rather than under the edge of their button. */
   .line {
     display: flex;
     align-items: center;
     gap: 8px;
+    padding-right: 12px;
   }
   .line .label {
     width: 52px;

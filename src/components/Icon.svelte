@@ -6,7 +6,6 @@
     undo: 'M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11',
     redo: 'm15 14 5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13',
     more: 'M12 6h.01M12 12h.01M12 18h.01',
-    grip: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01',
     refresh: 'M20 11A8 8 0 0 0 6.3 6.3L4 8.5M4 4v4.5h4.5M4 13a8 8 0 0 0 13.7 4.7L20 15.5M20 20v-4.5h-4.5',
     folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
     play: 'M7 4.5v15l12-7.5z',
@@ -37,7 +36,7 @@
   let { name, size = 16, stroke }: { name: IconName; size?: number; stroke?: number } = $props()
 
   /** Icons drawn as dots, which need a heavier line to stand out. */
-  const DOTS: IconName[] = ['more', 'grip']
+  const DOTS: IconName[] = ['more']
   const width = $derived(stroke ?? (DOTS.includes(name) ? 3 : 1.8))
 </script>
 
