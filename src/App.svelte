@@ -1,33 +1,30 @@
 <script lang="ts">
   import { getCurrentWindow } from '@tauri-apps/api/window'
   import { onMount } from 'svelte'
-  import Banners from './components/Banners.svelte'
-  import CurvesPanel from './components/CurvesPanel.svelte'
-  import DialogHost from './components/DialogHost.svelte'
-  import FansPanel from './components/FansPanel.svelte'
-  import Icon from './components/Icon.svelte'
-  import TemperaturesView from './components/TemperaturesView.svelte'
-  import Toasts from './components/Toasts.svelte'
-  import TopBar from './components/TopBar.svelte'
-  import Welcome from './components/Welcome.svelte'
-  import { configKey, curveColors } from './lib/curveColors.svelte'
-  import { dialogs } from './lib/dialogs.svelte'
-  import { behaviors } from './lib/model'
-  import { studio } from './lib/studio.svelte'
+  import { curveColors } from './preferences/curveColors.svelte'
+  import { dialogs } from './studio/dialogs.svelte'
+  import { studio } from './studio/studio.svelte'
+  import Icon from './ui/controls/Icon.svelte'
+  import CurvesPanel from './ui/curves/CurvesPanel.svelte'
+  import FansPanel from './ui/fans/FansPanel.svelte'
+  import { navigation } from './ui/navigation.svelte'
+  import Banners from './ui/shell/Banners.svelte'
+  import DialogHost from './ui/shell/DialogHost.svelte'
+  import Toasts from './ui/shell/Toasts.svelte'
+  import TopBar from './ui/shell/TopBar.svelte'
+  import Welcome from './ui/shell/Welcome.svelte'
+  import TemperaturesView from './ui/temperatures/TemperaturesView.svelte'
 
   let ready = $state(false)
 
   // Curves keep their colors: new ones get theirs as they appear, before
   // they are drawn.
   $effect.pre(() => {
-    curveColors.track(
-      configKey(studio.installId, studio.configName),
-      studio.config ? behaviors(studio.config).map((b) => b.item.name) : [],
-    )
+    curveColors.track(studio.configName, studio.config?.curves.map((curve) => curve.name) ?? [])
   })
 
   /** Problems with temperatures, shown on their tab. */
-  const temperatureIssues = $derived(studio.issues.filter((i) => i.kind === 'Temp' || i.kind === 'CustomTemp'))
+  const temperatureIssues = $derived(studio.issues.filter((issue) => issue.item.list === 'temperatures'))
 
   onMount(() => {
     studio.init().finally(() => (ready = true))
@@ -42,7 +39,7 @@
 
     // Notice fan-control starting or stopping, and new configurations.
     const poll = setInterval(() => {
-      if (!studio.busy && document.visibilityState === 'visible') studio.refreshInfo().catch(() => {})
+      if (!studio.busy && document.visibilityState === 'visible') studio.refreshStatus().catch(() => {})
     }, 5000)
 
     return () => {
@@ -75,7 +72,7 @@
 
 {#if !ready}
   <div class="loading"></div>
-{:else if !studio.install}
+{:else if !studio.installation}
   <Welcome />
 {:else}
   <div class="app">
@@ -84,14 +81,14 @@
       <Banners />
       {#if studio.config}
         <nav class="tabs" aria-label="Views">
-          <button class="tab" class:on={studio.view === 'curves'} aria-current={studio.view === 'curves' ? 'page' : undefined} onclick={() => (studio.view = 'curves')}>
+          <button class="tab" class:on={navigation.tab === 'curves'} aria-current={navigation.tab === 'curves' ? 'page' : undefined} onclick={() => (navigation.tab = 'curves')}>
             <Icon name="curve" size={16} /> Fans &amp; Curves
           </button>
           <button
             class="tab"
-            class:on={studio.view === 'temperatures'}
-            aria-current={studio.view === 'temperatures' ? 'page' : undefined}
-            onclick={() => (studio.view = 'temperatures')}
+            class:on={navigation.tab === 'temperatures'}
+            aria-current={navigation.tab === 'temperatures' ? 'page' : undefined}
+            onclick={() => (navigation.tab = 'temperatures')}
           >
             <Icon name="flame" size={17} stroke={1.7} /> Temperatures &amp; Sensors
             {#if temperatureIssues.length}
@@ -101,7 +98,7 @@
             {/if}
           </button>
         </nav>
-        {#if studio.view === 'temperatures'}
+        {#if navigation.tab === 'temperatures'}
           <div class="view">
             <TemperaturesView />
           </div>

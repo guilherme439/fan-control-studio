@@ -1,7 +1,7 @@
 import { mount } from 'svelte'
 import './app.css'
 import App from './App.svelte'
-import { installTooltips } from './lib/tooltips'
+import { installTooltips } from './ui/tooltips'
 
 installTooltips()
 
