@@ -36,12 +36,12 @@ jobs:
 
       - uses: swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
+          workspaces: backend
 
       - run: npm ci
       - run: npm run check
       - run: npm test
       - run: npm run build
       - name: Backend tests
-        working-directory: src-tauri
+        working-directory: backend
         run: cargo test

@@ -14,7 +14,7 @@ export default defineConfig({
     strictPort: true,
     host: host || false,
     hmr: host ? { protocol: 'ws', host, port: 1421 } : undefined,
-    watch: { ignored: ['**/src-tauri/**'] },
+    watch: { ignored: ['**/backend/**'] },
   },
   envPrefix: ['VITE_', 'TAURI_ENV_*'],
   build: {
@@ -24,6 +24,6 @@ export default defineConfig({
     sourcemap: !!process.env.TAURI_ENV_DEBUG,
   },
   test: {
-    include: ['src/**/*.test.ts'],
+    include: ['frontend/**/*.test.ts'],
   },
 })

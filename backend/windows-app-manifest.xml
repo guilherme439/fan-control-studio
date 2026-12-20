@@ -13,7 +13,7 @@
     </dependentAssembly>
   </dependency>
   <!-- The window runs with the user's rights; what needs administrator rights
-       runs in the helper it starts (src/helper.rs). Said explicitly, so
+       runs in the helper it starts (src/rights/helper.rs). Said explicitly, so
        Windows does not guess. -->
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>
