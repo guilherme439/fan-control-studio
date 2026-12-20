@@ -49,19 +49,6 @@
     <span class="view-word">View</span>
   </button>
 
-  {#if (studio.env?.installations.length ?? 0) > 1}
-    <select
-      class="field install"
-      aria-label="fan-control installation"
-      value={studio.installId}
-      onchange={(e) => studio.switchInstall(e.currentTarget.value)}
-    >
-      {#each studio.env!.installations as i (i.id)}
-        <option value={i.id}>{i.label}{i.version ? ` ${i.version}` : ''}</option>
-      {/each}
-    </select>
-  {/if}
-
   <div class="config">
     <div class="picker">
       <select
@@ -96,8 +83,7 @@
     {:else if studio.install}
       <span class="state" class:on={studio.running}></span>
       <span>
-        fan-control {studio.install.version ?? ''}
-        {studio.running ? 'running' : 'not running'}
+        fan-control {studio.running ? 'running' : 'not running'}
       </span>
       {#if !studio.running && studio.install.launch}
         <button class="btn small ghost" onclick={() => studio.startFanControl()}><Icon name="play" size={13} /> Start</button>
@@ -203,9 +189,6 @@
     border: none;
     border-left: 1px solid var(--border);
     border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-  }
-  .install {
-    width: 190px;
   }
   .unsaved {
     font-size: 12px;

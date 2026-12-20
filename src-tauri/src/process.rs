@@ -354,7 +354,6 @@ mod tests {
         Installation {
             id: "test".into(),
             kind,
-            label: "fan-control".into(),
             launch: Some(match kind {
                 InstallKind::Flatpak => vec!["flatpak".into(), "run".into(), FLATPAK_ID.into()],
                 _ => vec!["/usr/bin/fan-control".into()],
@@ -362,7 +361,6 @@ mod tests {
             config_dir: PathBuf::from("/c"),
             cache_dir: PathBuf::from("/k"),
             version: None,
-            has_settings: true,
         }
     }
 

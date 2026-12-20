@@ -117,12 +117,10 @@ export type InstallKind = 'windows' | 'native' | 'flatpak'
 export interface Installation {
   id: string
   kind: InstallKind
-  label: string
   launch?: string[] | null
   configDir: string
   cacheDir: string
   version?: string | null
-  hasSettings: boolean
 }
 
 export interface Environment {

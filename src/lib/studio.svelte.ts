@@ -16,7 +16,6 @@ export interface Toast {
 }
 
 const HISTORY_LIMIT = 200
-const LAST_INSTALL_KEY = 'fan-control-studio.installation'
 
 /** A configuration name fan-control can use as a file name. */
 export function configNameProblem(name: string, taken: string[]): string | null {
@@ -74,9 +73,7 @@ class Studio {
   async init() {
     try {
       this.env = await api.environment(false)
-      const remembered = localStorage.getItem(LAST_INSTALL_KEY)
-      const installs = this.env.installations
-      this.installId = installs.find((i) => i.id === remembered)?.id ?? installs[0]?.id ?? null
+      this.installId = this.env.installations[0]?.id ?? null
       if (!this.installId) return
       await this.loadInstall()
       void this.refreshHardwareAtLaunch()
@@ -101,14 +98,6 @@ class Studio {
       if (!this.install) this.installId = this.env.installations[0]?.id ?? null
       if (this.installId) await this.loadInstall()
     })
-  }
-
-  async switchInstall(id: string) {
-    if (id === this.installId || !(await this.settleUnsaved())) return
-    this.installId = id
-    localStorage.setItem(LAST_INSTALL_KEY, id)
-    this.configName = null
-    await this.run('Loading', () => this.loadInstall())
   }
 
   async loadInstall() {

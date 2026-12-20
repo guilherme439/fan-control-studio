@@ -154,12 +154,10 @@ mod tests {
         Installation {
             id: "native".into(),
             kind: InstallKind::Native,
-            label: "fan-control".into(),
             launch: launch.map(|l| l.iter().map(|s| s.to_string()).collect()),
             config_dir,
             cache_dir: root.join("cache"),
             version: None,
-            has_settings: true,
         }
     }
 

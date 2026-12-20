@@ -17,6 +17,8 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
+use crate::process::{self, RunningInstance};
+
 pub const FLATPAK_ID: &str = "io.github.wiiznokes.fan-control";
 const QUALIFIER: &str = "io.github";
 const ORG: &str = "wiiznokes";
@@ -40,37 +42,24 @@ pub enum InstallKind {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Installation {
-    /// Stable across runs: the interface remembers the one last used.
+    /// Its kind, as a name: the interface keys what it stores per configuration by it.
     pub id: String,
     pub kind: InstallKind,
-    pub label: String,
     /// The command that starts fan-control, if it was found.
     pub launch: Option<Vec<String>>,
     pub config_dir: PathBuf,
     pub cache_dir: PathBuf,
     pub version: Option<String>,
-    /// Whether fan-control has run here: its settings file exists.
-    pub has_settings: bool,
 }
 
 impl Installation {
-    fn new(kind: InstallKind, label: &str, launch: Option<Vec<String>>, config_dir: PathBuf, cache_dir: PathBuf, version: Option<String>) -> Self {
-        let has_settings = config_dir.join("settings.toml").is_file();
+    fn new(kind: InstallKind, launch: Option<Vec<String>>, config_dir: PathBuf, cache_dir: PathBuf, version: Option<String>) -> Self {
         let id = match kind {
             InstallKind::Windows => "windows",
             InstallKind::Native => "native",
             InstallKind::Flatpak => "flatpak",
         };
-        Installation {
-            id: id.to_string(),
-            kind,
-            label: label.to_string(),
-            launch,
-            config_dir,
-            cache_dir,
-            version,
-            has_settings,
-        }
+        Installation { id: id.to_string(), kind, launch, config_dir, cache_dir, version }
     }
 
     /// fan-control's cached copy of a configuration it had not saved when it
@@ -80,67 +69,73 @@ impl Installation {
     }
 }
 
-/// Every installation found, the most likely one first: one that has been
-/// run (it has settings) before one that has not.
+/// The fan-control this editor works with: the one running, or else the one
+/// installed. There is at most one.
 pub fn detect() -> Vec<Installation> {
-    let mut found = Vec::new();
+    running(&process::find_running()).or_else(installed).into_iter().collect()
+}
 
-    #[cfg(windows)]
-    {
-        if let Some(dirs) = project_dirs() {
-            let (exe, version) = windows_executable().unzip();
-            let launch = exe.map(|e| vec![e.to_string_lossy().into_owned()]);
-            let version = version.flatten();
-            let install = Installation::new(
-                InstallKind::Windows,
-                "fan-control",
-                launch,
-                dirs.config_dir().to_path_buf(),
-                dirs.cache_dir().to_path_buf(),
-                version,
-            );
-            if install.launch.is_some() || install.has_settings {
-                found.push(install);
-            }
-        }
+/// The installation the first running fan-control was started from. Nothing
+/// when its program cannot be read, as Windows hides an administrator
+/// process's from a program that is not one.
+fn running(instances: &[RunningInstance]) -> Option<Installation> {
+    let instance = instances.first()?;
+    let program = instance.exe.clone().or_else(|| instance.cmd.first().cloned())?;
+    from_program(PathBuf::from(program))
+}
+
+#[cfg(target_os = "linux")]
+fn from_program(program: PathBuf) -> Option<Installation> {
+    // Inside the Flatpak's sandbox, fan-control is /app/bin/fan-control.
+    if program.starts_with("/app") {
+        return flatpak();
     }
+    native(program)
+}
 
-    #[cfg(target_os = "linux")]
-    {
-        if let Some(dirs) = project_dirs() {
-            let exe = find_on_path("fan-control");
-            let version = exe.as_deref().and_then(native_version);
-            let install = Installation::new(
-                InstallKind::Native,
-                "fan-control",
-                exe.map(|e| vec![e.to_string_lossy().into_owned()]),
-                dirs.config_dir().to_path_buf(),
-                dirs.cache_dir().to_path_buf(),
-                version,
-            );
-            if install.launch.is_some() || install.has_settings {
-                found.push(install);
-            }
-        }
-        if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
-            let flatpak_installed = flatpak_app_dirs(&home).iter().any(|d| d.is_dir());
-            let base = home.join(".var/app").join(FLATPAK_ID);
-            let install = Installation::new(
-                InstallKind::Flatpak,
-                "fan-control (Flatpak)",
-                flatpak_installed.then(|| vec!["flatpak".into(), "run".into(), FLATPAK_ID.into()]),
-                base.join("config/fan-control"),
-                base.join("cache/fan-control"),
-                if flatpak_installed { flatpak_version() } else { None },
-            );
-            if install.launch.is_some() || install.has_settings {
-                found.push(install);
-            }
-        }
+#[cfg(windows)]
+fn from_program(program: PathBuf) -> Option<Installation> {
+    let version = windows_executable().and_then(|(_, version)| version);
+    windows(program, version)
+}
+
+/// A `fan-control` on the `PATH`, else the Flatpak.
+#[cfg(target_os = "linux")]
+fn installed() -> Option<Installation> {
+    find_on_path("fan-control").and_then(native).or_else(flatpak)
+}
+
+/// fan-control from its Windows installer.
+#[cfg(windows)]
+fn installed() -> Option<Installation> {
+    let (exe, version) = windows_executable()?;
+    windows(exe, version)
+}
+
+#[cfg(target_os = "linux")]
+fn native(exe: PathBuf) -> Option<Installation> {
+    let dirs = project_dirs()?;
+    let version = native_version(&exe);
+    let launch = Some(vec![exe.to_string_lossy().into_owned()]);
+    Some(Installation::new(InstallKind::Native, launch, dirs.config_dir().to_path_buf(), dirs.cache_dir().to_path_buf(), version))
+}
+
+#[cfg(target_os = "linux")]
+fn flatpak() -> Option<Installation> {
+    let home = PathBuf::from(std::env::var_os("HOME")?);
+    if !flatpak_app_dirs(&home).iter().any(|d| d.is_dir()) {
+        return None;
     }
+    let base = home.join(".var/app").join(FLATPAK_ID);
+    let launch = Some(vec!["flatpak".into(), "run".into(), FLATPAK_ID.into()]);
+    Some(Installation::new(InstallKind::Flatpak, launch, base.join("config/fan-control"), base.join("cache/fan-control"), flatpak_version()))
+}
 
-    found.sort_by_key(|i| !i.has_settings);
-    found
+#[cfg(windows)]
+fn windows(exe: PathBuf, version: Option<String>) -> Option<Installation> {
+    let dirs = project_dirs()?;
+    let launch = Some(vec![exe.to_string_lossy().into_owned()]);
+    Some(Installation::new(InstallKind::Windows, launch, dirs.config_dir().to_path_buf(), dirs.cache_dir().to_path_buf(), version))
 }
 
 fn project_dirs() -> Option<directories::ProjectDirs> {
@@ -273,23 +268,39 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let config = root.path().join("config");
         let cache = root.path().join("cache");
-        let make = |kind| Installation::new(kind, "fan-control", None, config.clone(), cache.clone(), None);
+        let make = |kind| Installation::new(kind, None, config.clone(), cache.clone(), None);
 
-        // The interface remembers the installation last used by its id.
+        // The interface keys what it stores per configuration by the id.
         let ids: Vec<String> = [InstallKind::Windows, InstallKind::Native, InstallKind::Flatpak].map(|k| make(k).id).into();
         assert_eq!(ids, ["windows", "native", "flatpak"]);
-
-        // fan-control has run here once its settings file exists.
-        assert!(!make(InstallKind::Native).has_settings);
-        std::fs::create_dir_all(&config).unwrap();
-        std::fs::write(config.join("settings.toml"), "").unwrap();
-        assert!(make(InstallKind::Native).has_settings);
 
         // The file fan-control 26.01 loads in place of the saved configuration.
         assert_eq!(make(InstallKind::Native).cached_config(), cache.join("cached_config.toml"));
 
         let json = serde_json::to_value(make(InstallKind::Flatpak)).unwrap();
         assert_eq!(json["kind"], "flatpak");
-        assert!(json.get("configDir").is_some() && json.get("hasSettings").is_some(), "{json}");
+        assert!(json.get("configDir").is_some() && json.get("launch").is_some(), "{json}");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn works_with_the_program_a_running_fan_control_was_started_from() {
+        let instance = |exe: Option<&str>, cmd: &[&str]| RunningInstance {
+            pid: 1,
+            cmd: cmd.iter().map(|a| a.to_string()).collect(),
+            exe: exe.map(str::to_string),
+            service: None,
+        };
+
+        let found = running(&[instance(Some("/opt/fan-control/fan-control"), &["./fan-control", "--cli"])]).unwrap();
+        assert_eq!(found.kind, InstallKind::Native);
+        assert_eq!(found.launch, Some(vec!["/opt/fan-control/fan-control".to_string()]));
+
+        // Without the program file, the command line names it.
+        let found = running(&[instance(None, &["/usr/bin/fan-control"])]).unwrap();
+        assert_eq!(found.launch, Some(vec!["/usr/bin/fan-control".to_string()]));
+
+        assert!(running(&[]).is_none());
+        assert!(running(&[instance(None, &[])]).is_none());
     }
 }

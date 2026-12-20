@@ -149,12 +149,10 @@ mod tests {
         vec![Installation {
             id: "windows".into(),
             kind: InstallKind::Windows,
-            label: "fan-control".into(),
             launch: Some(vec!["C:\\fan-control\\fan-control.exe".into()]),
             config_dir: PathBuf::from("C:\\config"),
             cache_dir: PathBuf::from("C:\\cache"),
             version: None,
-            has_settings: true,
         }]
     }
 

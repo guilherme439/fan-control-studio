@@ -26,13 +26,13 @@ Backups go to Fan Control Studio's own data folder, never into fan-control's.
 
 ## Finding fan-control
 
+Fan Control Studio works with one fan-control: the one running, started from wherever it was installed. When none is running, it takes the first installed one, in the order below.
+
 | Install | How it is found | How it is run |
 |---|---|---|
 | Windows installer or winget | The installer's entry under *Apps* (the registry's uninstall keys), or `%LOCALAPPDATA%\fan-control` | `fan-control.exe` |
 | Linux package, AUR, or self-built | `fan-control` on the `PATH` | `fan-control` |
 | Flatpak | `io.github.wiiznokes.fan-control` installed for the user or the system | `flatpak run io.github.wiiznokes.fan-control` |
-
-If more than one is found, a list in the top bar picks which one to edit.
 
 ## The hardware list
 

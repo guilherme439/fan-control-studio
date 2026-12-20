@@ -23,8 +23,8 @@
       <button class="btn primary" onclick={() => studio.redetect()}><Icon name="refresh" size={15} /> Look again</button>
     </div>
     <p class="fine">
-      It looks for the Windows installer, a <code>fan-control</code> on the <code>PATH</code>, and the Flatpak
-      <code>io.github.wiiznokes.fan-control</code>.
+      It works with the fan-control that is running. When none is, it looks for the Windows installer, a
+      <code>fan-control</code> on the <code>PATH</code>, or the Flatpak <code>io.github.wiiznokes.fan-control</code>.
     </p>
   </div>
 </div>
