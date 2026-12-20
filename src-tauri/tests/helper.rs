@@ -49,9 +49,7 @@ fn the_program_serves_the_window_in_helper_mode_and_ends_with_it() {
     let helper = plain_helper(started.clone());
 
     assert_eq!(helper.run(&Request::Ping, None).unwrap(), serde_json::Value::Null);
-    // It finds installations itself, and refuses one it does not find.
-    let error = helper.run(&Request::Start { install: "no-such-installation".into() }, None).unwrap_err();
-    assert!(error.to_string().contains("no-such-installation"), "{error}");
+    assert_eq!(helper.run(&Request::Ping, None).unwrap(), serde_json::Value::Null);
     assert_eq!(started.lock().unwrap().len(), 1, "one helper serves every request");
 
     let pid = started.lock().unwrap()[0];

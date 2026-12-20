@@ -15,7 +15,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
-use crate::install::Installation;
+use crate::install::{Installation, Launch};
 use crate::process::{RunningInstance, ServiceUnit};
 use crate::{process, settings};
 
@@ -43,7 +43,7 @@ trait Processes {
     fn find_running(&mut self) -> Vec<RunningInstance>;
     fn stop(&mut self, install: &Installation, instances: &[RunningInstance]) -> Result<()>;
     fn restart_service(&mut self, unit: &ServiceUnit) -> Result<()>;
-    fn spawn(&mut self, command: &[String]) -> Result<()>;
+    fn spawn(&mut self, launch: &Launch) -> Result<()>;
 }
 
 struct RealProcesses;
@@ -58,8 +58,8 @@ impl Processes for RealProcesses {
     fn restart_service(&mut self, unit: &ServiceUnit) -> Result<()> {
         process::restart_service(unit)
     }
-    fn spawn(&mut self, command: &[String]) -> Result<()> {
-        process::spawn_detached(command)
+    fn spawn(&mut self, launch: &Launch) -> Result<()> {
+        process::spawn_detached(launch)
     }
 }
 
@@ -70,7 +70,7 @@ fn apply_with(install: &Installation, name: &str, start: bool, processes: &mut i
 
     processes.stop(install, &plain)?;
 
-    settings::set_current_config(&install.config_dir, Some(name))?;
+    settings::set_current_config(&install.config_dir, name)?;
     clear_cache(install)?;
 
     let mut started = false;
@@ -79,9 +79,7 @@ fn apply_with(install: &Installation, name: &str, start: bool, processes: &mut i
         started = true;
     }
     if !plain.is_empty() || (services.is_empty() && start) {
-        let command = process::launch_command(install, plain.first(), name)
-            .ok_or_else(|| Error::msg("The configuration is set, but fan-control was not found, so it could not be started"))?;
-        processes.spawn(&command)?;
+        processes.spawn(&process::launch_command(install, plain.first(), name))?;
         started = true;
     }
     Ok(ApplyOutcome {
@@ -141,20 +139,19 @@ mod tests {
             self.calls.push(format!("restart {}", unit.name));
             Ok(())
         }
-        fn spawn(&mut self, command: &[String]) -> Result<()> {
-            self.calls.push(format!("spawn {}", command.join(" ")));
+        fn spawn(&mut self, launch: &Launch) -> Result<()> {
+            self.calls.push(format!("spawn {} {}", launch.program, launch.args.join(" ")).trim_end().to_string());
             Ok(())
         }
     }
 
-    fn install(root: &Path, launch: Option<&[&str]>) -> Installation {
+    fn install(root: &Path) -> Installation {
         let config_dir = root.join("config");
         std::fs::create_dir_all(&config_dir).unwrap();
         std::fs::write(config_dir.join("settings.toml"), "theme = \"Dark\"\ncurrent_config = \"old\"\n").unwrap();
         Installation {
-            id: "native".into(),
             kind: InstallKind::Native,
-            launch: launch.map(|l| l.iter().map(|s| s.to_string()).collect()),
+            launch: Launch::program("/usr/bin/fan-control"),
             config_dir,
             cache_dir: root.join("cache"),
         }
@@ -176,7 +173,7 @@ mod tests {
     #[test]
     fn restarts_a_running_fan_control_with_the_new_configuration() {
         let root = tempfile::tempdir().unwrap();
-        let install = install(root.path(), Some(&["/usr/bin/fan-control"]));
+        let install = install(root.path());
         let mut fake = Fake {
             running: vec![instance(7, &["/opt/fan-control", "--cli", "-c", "old"], None)],
             ..Default::default()
@@ -197,7 +194,7 @@ mod tests {
     #[test]
     fn restarts_a_service_through_systemd_rather_than_starting_a_second_copy() {
         let root = tempfile::tempdir().unwrap();
-        let install = install(root.path(), Some(&["/usr/bin/fan-control"]));
+        let install = install(root.path());
         let mut fake = Fake {
             running: vec![instance(9, &["/usr/bin/fan-control", "--cli"], Some("fan-control.service"))],
             ..Default::default()
@@ -213,7 +210,7 @@ mod tests {
     #[test]
     fn starts_a_stopped_fan_control_only_when_asked() {
         let root = tempfile::tempdir().unwrap();
-        let install = install(root.path(), Some(&["/usr/bin/fan-control"]));
+        let install = install(root.path());
         std::fs::create_dir_all(&install.cache_dir).unwrap();
         std::fs::write(install.cached_config(), "stale").unwrap();
 
@@ -233,7 +230,7 @@ mod tests {
     #[test]
     fn changes_nothing_when_fan_control_cannot_be_stopped() {
         let root = tempfile::tempdir().unwrap();
-        let install = install(root.path(), Some(&["/usr/bin/fan-control"]));
+        let install = install(root.path());
         std::fs::create_dir_all(&install.cache_dir).unwrap();
         std::fs::write(install.cached_config(), "kept").unwrap();
         let mut fake = Fake {
@@ -249,20 +246,9 @@ mod tests {
     }
 
     #[test]
-    fn sets_the_configuration_even_when_fan_control_cannot_be_found_to_start() {
-        let root = tempfile::tempdir().unwrap();
-        let install = install(root.path(), None);
-        let mut fake = Fake::default();
-
-        let error = apply_with(&install, "quiet", true, &mut fake).unwrap_err().to_string();
-        assert!(error.contains("The configuration is set"), "{error}");
-        assert_eq!(current_config(&install).as_deref(), Some("quiet"));
-    }
-
-    #[test]
     fn refuses_a_name_fan_control_could_not_use_before_touching_anything() {
         let root = tempfile::tempdir().unwrap();
-        let install = install(root.path(), Some(&["/usr/bin/fan-control"]));
+        let install = install(root.path());
         let mut fake = Fake {
             running: vec![instance(7, &["/usr/bin/fan-control"], None)],
             ..Default::default()

@@ -39,24 +39,28 @@ pub enum InstallKind {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Installation {
-    /// Its kind, as a name: the interface keys what it stores per configuration by it.
-    pub id: String,
     pub kind: InstallKind,
-    /// The command that starts fan-control, if it was found.
-    pub launch: Option<Vec<String>>,
+    /// The command that starts fan-control.
+    #[serde(skip)]
+    pub launch: Launch,
     pub config_dir: PathBuf,
     pub cache_dir: PathBuf,
 }
 
-impl Installation {
-    fn new(kind: InstallKind, launch: Option<Vec<String>>, config_dir: PathBuf, cache_dir: PathBuf) -> Self {
-        let id = match kind {
-            InstallKind::Windows => "windows",
-            InstallKind::Native => "native",
-            InstallKind::Flatpak => "flatpak",
-        };
-        Installation { id: id.to_string(), kind, launch, config_dir, cache_dir }
+/// A program and its arguments.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Launch {
+    pub program: String,
+    pub args: Vec<String>,
+}
+
+impl Launch {
+    pub fn program(program: impl Into<String>) -> Self {
+        Launch { program: program.into(), args: Vec::new() }
     }
+}
+
+impl Installation {
 
     /// fan-control's cached copy of a configuration it had not saved when it
     /// last closed. At startup it is loaded in place of the saved file.
@@ -66,9 +70,9 @@ impl Installation {
 }
 
 /// The fan-control this editor works with: the one running, or else the one
-/// installed. There is at most one.
-pub fn detect() -> Vec<Installation> {
-    running(&process::find_running()).or_else(installed).into_iter().collect()
+/// installed.
+pub fn detect() -> Option<Installation> {
+    running(&process::find_running()).or_else(installed)
 }
 
 /// The installation the first running fan-control was started from. Nothing
@@ -109,8 +113,12 @@ fn installed() -> Option<Installation> {
 #[cfg(target_os = "linux")]
 fn native(exe: PathBuf) -> Option<Installation> {
     let dirs = project_dirs()?;
-    let launch = Some(vec![exe.to_string_lossy().into_owned()]);
-    Some(Installation::new(InstallKind::Native, launch, dirs.config_dir().to_path_buf(), dirs.cache_dir().to_path_buf()))
+    Some(Installation {
+        kind: InstallKind::Native,
+        launch: Launch::program(exe.to_string_lossy()),
+        config_dir: dirs.config_dir().to_path_buf(),
+        cache_dir: dirs.cache_dir().to_path_buf(),
+    })
 }
 
 #[cfg(target_os = "linux")]
@@ -120,15 +128,31 @@ fn flatpak() -> Option<Installation> {
         return None;
     }
     let base = home.join(".var/app").join(FLATPAK_ID);
-    let launch = Some(vec!["flatpak".into(), "run".into(), FLATPAK_ID.into()]);
-    Some(Installation::new(InstallKind::Flatpak, launch, base.join("config/fan-control"), base.join("cache/fan-control")))
+    Some(Installation {
+        kind: InstallKind::Flatpak,
+        launch: flatpak_launch(),
+        config_dir: base.join("config/fan-control"),
+        cache_dir: base.join("cache/fan-control"),
+    })
+}
+
+/// `flatpak run`, which starts the Flatpak from outside its sandbox.
+pub fn flatpak_launch() -> Launch {
+    Launch {
+        program: "flatpak".to_string(),
+        args: vec!["run".to_string(), FLATPAK_ID.to_string()],
+    }
 }
 
 #[cfg(windows)]
 fn windows(exe: PathBuf) -> Option<Installation> {
     let dirs = project_dirs()?;
-    let launch = Some(vec![exe.to_string_lossy().into_owned()]);
-    Some(Installation::new(InstallKind::Windows, launch, dirs.config_dir().to_path_buf(), dirs.cache_dir().to_path_buf()))
+    Some(Installation {
+        kind: InstallKind::Windows,
+        launch: Launch::program(exe.to_string_lossy()),
+        config_dir: dirs.config_dir().to_path_buf(),
+        cache_dir: dirs.cache_dir().to_path_buf(),
+    })
 }
 
 fn project_dirs() -> Option<directories::ProjectDirs> {
@@ -211,20 +235,21 @@ mod tests {
     #[test]
     fn describes_an_installation_the_way_the_interface_and_apply_rely_on() {
         let root = tempfile::tempdir().unwrap();
-        let config = root.path().join("config");
         let cache = root.path().join("cache");
-        let make = |kind| Installation::new(kind, None, config.clone(), cache.clone());
-
-        // The interface keys what it stores per configuration by the id.
-        let ids: Vec<String> = [InstallKind::Windows, InstallKind::Native, InstallKind::Flatpak].map(|k| make(k).id).into();
-        assert_eq!(ids, ["windows", "native", "flatpak"]);
+        let installation = Installation {
+            kind: InstallKind::Flatpak,
+            launch: flatpak_launch(),
+            config_dir: root.path().join("config"),
+            cache_dir: cache.clone(),
+        };
 
         // The file fan-control 26.01 loads in place of the saved configuration.
-        assert_eq!(make(InstallKind::Native).cached_config(), cache.join("cached_config.toml"));
+        assert_eq!(installation.cached_config(), cache.join("cached_config.toml"));
 
-        let json = serde_json::to_value(make(InstallKind::Flatpak)).unwrap();
+        let json = serde_json::to_value(&installation).unwrap();
         assert_eq!(json["kind"], "flatpak");
-        assert!(json.get("configDir").is_some() && json.get("launch").is_some(), "{json}");
+        assert!(json.get("configDir").is_some() && json.get("cacheDir").is_some(), "{json}");
+        assert!(json.get("launch").is_none(), "{json}");
     }
 
     #[cfg(target_os = "linux")]
@@ -239,11 +264,11 @@ mod tests {
 
         let found = running(&[instance(Some("/opt/fan-control/fan-control"), &["./fan-control", "--cli"])]).unwrap();
         assert_eq!(found.kind, InstallKind::Native);
-        assert_eq!(found.launch, Some(vec!["/opt/fan-control/fan-control".to_string()]));
+        assert_eq!(found.launch, Launch::program("/opt/fan-control/fan-control"));
 
         // Without the program file, the command line names it.
         let found = running(&[instance(None, &["/usr/bin/fan-control"])]).unwrap();
-        assert_eq!(found.launch, Some(vec!["/usr/bin/fan-control".to_string()]));
+        assert_eq!(found.launch, Launch::program("/usr/bin/fan-control"));
 
         assert!(running(&[]).is_none());
         assert!(running(&[instance(None, &[])]).is_none());

@@ -9,14 +9,12 @@
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
 use crate::error::{Error, Result};
-use crate::install::{FLATPAK_ID, InstallKind, Installation};
+use crate::install::{FLATPAK_ID, InstallKind, Installation, Launch};
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RunningInstance {
     pub pid: u32,
     /// Its command line, when the system lets this editor read it (Windows
@@ -29,8 +27,7 @@ pub struct RunningInstance {
     pub service: Option<ServiceUnit>,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ServiceUnit {
     pub name: String,
     /// A user service (`systemctl --user`) rather than a system one.
@@ -146,57 +143,56 @@ fn wait_until_gone(pids: &[u32], timeout: Duration) -> bool {
 
 /// The command that starts fan-control again as `previous` was started, with
 /// `config` as its configuration.
-pub fn launch_command(install: &Installation, previous: Option<&RunningInstance>, config: &str) -> Option<Vec<String>> {
-    let previous_args = previous.filter(|p| !p.cmd.is_empty()).map(|p| p.cmd[1..].to_vec());
-    let mut command = match (install.kind, previous_args) {
-        // Inside the sandbox the program is /app/bin/fan-control; from
-        // outside it is started through flatpak.
-        (InstallKind::Flatpak, Some(args)) => {
-            let mut c: Vec<String> = vec!["flatpak".into(), "run".into(), FLATPAK_ID.into()];
-            c.extend(args);
-            c
-        }
-        (_, Some(args)) => {
-            // The program file itself: the command line may name it relatively.
-            let previous = previous?;
-            let program = previous.exe.clone().unwrap_or_else(|| previous.cmd[0].clone());
-            let mut c = vec![program];
-            c.extend(args);
-            c
-        }
-        (_, None) => install.launch.clone()?,
+pub fn launch_command(install: &Installation, previous: Option<&RunningInstance>, config: &str) -> Launch {
+    let mut launch = match previous.filter(|instance| !instance.cmd.is_empty()) {
+        Some(previous) => relaunch(install, previous),
+        None => install.launch.clone(),
     };
-    replace_config_argument(&mut command, config);
-    Some(command)
+    point_config_argument_at(&mut launch.args, config);
+    launch
 }
 
-/// A `-c`/`--config` argument would override the configuration chosen in
-/// fan-control's settings: point it at the new one.
-fn replace_config_argument(command: &mut [String], config: &str) {
-    let mut i = 1;
-    while i < command.len() {
-        let arg = command[i].clone();
-        if (arg == "-c" || arg == "--config") && i + 1 < command.len() {
-            command[i + 1] = config.to_string();
-            i += 2;
+/// The command `previous` was started with.
+fn relaunch(install: &Installation, previous: &RunningInstance) -> Launch {
+    let args = previous.cmd[1..].iter().cloned();
+    // Inside the sandbox the program is /app/bin/fan-control, started from
+    // outside through flatpak.
+    if install.kind == InstallKind::Flatpak {
+        let mut launch = install.launch.clone();
+        launch.args.extend(args);
+        return launch;
+    }
+    // The program file itself: the command line may name it relatively.
+    let program = previous.exe.clone().unwrap_or_else(|| previous.cmd[0].clone());
+    Launch { program, args: args.collect() }
+}
+
+/// A `-c`/`--config` argument overrides the configuration named in
+/// fan-control's settings, so it is pointed at `config`.
+fn point_config_argument_at(args: &mut [String], config: &str) {
+    let mut index = 0;
+    while index < args.len() {
+        let arg = &args[index];
+        if (arg == "-c" || arg == "--config") && index + 1 < args.len() {
+            args[index + 1] = config.to_string();
+            index += 2;
             continue;
         }
         if arg.starts_with("--config=") {
-            command[i] = format!("--config={config}");
+            args[index] = format!("--config={config}");
         } else if arg.len() > 2 && arg.starts_with("-c") && !arg.starts_with("--") {
-            command[i] = format!("-c{config}");
+            args[index] = format!("-c{config}");
         }
-        i += 1;
+        index += 1;
     }
 }
 
 /// Starts fan-control in the background, detached from this editor, with
 /// this process's rights.
-pub fn spawn_detached(command: &[String]) -> Result<()> {
-    let (program, args) = command.split_first().ok_or_else(|| Error::msg("There is no command to start fan-control with"))?;
-
+pub fn spawn_detached(launch: &Launch) -> Result<()> {
+    let program = &launch.program;
     let mut cmd = Command::new(program);
-    cmd.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    cmd.args(&launch.args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -219,14 +215,10 @@ pub fn spawn_detached(command: &[String]) -> Result<()> {
 }
 
 /// Runs fan-control with `args` and waits for it: `--write-hardware`.
-pub fn run_and_wait(install: &Installation, args: &[&str], timeout: Duration) -> Result<()> {
-    let launch = install.launch.as_ref().ok_or_else(|| Error::msg("fan-control was not found, so it cannot be run"))?;
-    let (program, base_args) = launch.split_first().ok_or_else(|| Error::msg("fan-control was not found, so it cannot be run"))?;
-    let mut all_args: Vec<String> = base_args.to_vec();
-    all_args.extend(args.iter().map(|a| a.to_string()));
-
+pub fn run_and_wait(launch: &Launch, args: &[&str], timeout: Duration) -> Result<()> {
+    let program = &launch.program;
     let mut cmd = Command::new(program);
-    cmd.args(&all_args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+    cmd.args(&launch.args).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -352,12 +344,11 @@ mod tests {
 
     fn install(kind: InstallKind) -> Installation {
         Installation {
-            id: "test".into(),
             kind,
-            launch: Some(match kind {
-                InstallKind::Flatpak => vec!["flatpak".into(), "run".into(), FLATPAK_ID.into()],
-                _ => vec!["/usr/bin/fan-control".into()],
-            }),
+            launch: match kind {
+                InstallKind::Flatpak => crate::install::flatpak_launch(),
+                _ => Launch::program("/usr/bin/fan-control"),
+            },
             config_dir: PathBuf::from("/c"),
             cache_dir: PathBuf::from("/k"),
         }
@@ -372,15 +363,19 @@ mod tests {
         }
     }
 
-    fn strings(v: &[&str]) -> Vec<String> {
-        v.iter().map(|s| s.to_string()).collect()
+    /// The launch for a command line: its program, then its arguments.
+    fn launch(command: &[&str]) -> Launch {
+        Launch {
+            program: command[0].to_string(),
+            args: command[1..].iter().map(|arg| arg.to_string()).collect(),
+        }
     }
 
     #[test]
     fn starts_again_with_the_same_arguments() {
         let previous = running(&["/opt/fan-control", "--cli", "--info"]);
-        let command = launch_command(&install(InstallKind::Native), Some(&previous), "quiet").unwrap();
-        assert_eq!(command, strings(&["/opt/fan-control", "--cli", "--info"]));
+        let command = launch_command(&install(InstallKind::Native), Some(&previous), "quiet");
+        assert_eq!(command, launch(&["/opt/fan-control", "--cli", "--info"]));
     }
 
     #[test]
@@ -392,25 +387,25 @@ mod tests {
             (vec!["fc", "--config=old"], vec!["fc", "--config=new one"]),
             (vec!["fc", "-cold"], vec!["fc", "-cnew one"]),
         ] {
-            let command = launch_command(&native, Some(&running(&before)), "new one").unwrap();
-            assert_eq!(command, strings(&after));
+            let command = launch_command(&native, Some(&running(&before)), "new one");
+            assert_eq!(command, launch(&after));
         }
     }
 
     #[test]
     fn uses_the_installation_command_when_the_previous_one_is_unknown() {
         let hidden = running(&[]);
-        let command = launch_command(&install(InstallKind::Native), Some(&hidden), "quiet").unwrap();
-        assert_eq!(command, strings(&["/usr/bin/fan-control"]));
-        let command = launch_command(&install(InstallKind::Native), None, "quiet").unwrap();
-        assert_eq!(command, strings(&["/usr/bin/fan-control"]));
+        let command = launch_command(&install(InstallKind::Native), Some(&hidden), "quiet");
+        assert_eq!(command, launch(&["/usr/bin/fan-control"]));
+        let command = launch_command(&install(InstallKind::Native), None, "quiet");
+        assert_eq!(command, launch(&["/usr/bin/fan-control"]));
     }
 
     #[test]
     fn starts_a_flatpak_through_flatpak() {
         let previous = running(&["/app/bin/fan-control", "--cli"]);
-        let command = launch_command(&install(InstallKind::Flatpak), Some(&previous), "quiet").unwrap();
-        assert_eq!(command, strings(&["flatpak", "run", FLATPAK_ID, "--cli"]));
+        let command = launch_command(&install(InstallKind::Flatpak), Some(&previous), "quiet");
+        assert_eq!(command, launch(&["flatpak", "run", FLATPAK_ID, "--cli"]));
     }
 
     #[test]
@@ -450,16 +445,8 @@ mod tests {
             exe: Some("/usr/local/bin/fan-control".into()),
             ..running(&["fan-control", "--cli"])
         };
-        let command = launch_command(&install(InstallKind::Native), Some(&previous), "quiet").unwrap();
-        assert_eq!(command, strings(&["/usr/local/bin/fan-control", "--cli"]));
-    }
-
-    #[test]
-    fn cannot_start_what_it_cannot_find() {
-        let mut nowhere = install(InstallKind::Native);
-        nowhere.launch = None;
-        assert_eq!(launch_command(&nowhere, None, "quiet"), None);
-        assert_eq!(launch_command(&nowhere, Some(&running(&[])), "quiet"), None);
+        let command = launch_command(&install(InstallKind::Native), Some(&previous), "quiet");
+        assert_eq!(command, launch(&["/usr/local/bin/fan-control", "--cli"]));
     }
 
     /// A harmless stand-in for fan-control: a shell running `script`, with

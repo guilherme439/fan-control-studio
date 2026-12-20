@@ -15,20 +15,19 @@ use crate::error::{Error, Result};
 use crate::install::Installation;
 use crate::process;
 
-/// Something only a program with fan-control's rights can do. It names the
-/// installation by id, and never carries a command to run: what runs is
-/// worked out where the request is performed.
+/// Something only a program with fan-control's rights can do. It never
+/// carries a command to run: whoever performs it finds fan-control itself.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
 pub enum Request {
     /// Nothing: whether whoever performs requests is there to answer.
     Ping,
     /// Makes `config` the configuration fan-control uses ([`apply::apply`]).
-    Apply { install: String, config: String, start: bool },
+    Apply { config: String, start: bool },
     /// Starts fan-control.
-    Start { install: String },
+    Start,
     /// Has fan-control write its hardware list.
-    WriteHardware { install: String },
+    WriteHardware,
 }
 
 /// The answer to a request, as it travels back: `{"ok": result}` or
@@ -85,36 +84,27 @@ impl Operations for System {
     }
 
     fn start(&self, install: &Installation) -> Result<()> {
-        let command = install.launch.as_deref().ok_or_else(|| Error::msg("fan-control was not found"))?;
-        process::spawn_detached(command)
+        process::spawn_detached(&install.launch)
     }
 
     fn write_hardware(&self, install: &Installation) -> Result<()> {
-        process::run_and_wait(install, &["--write-hardware"], WRITE_HARDWARE_TIMEOUT)
+        process::run_and_wait(&install.launch, &["--write-hardware"], WRITE_HARDWARE_TIMEOUT)
     }
 }
 
-/// Performs `request`, finding its installation with `find`. The result is
-/// JSON, as it would come back from another process.
-pub fn perform(request: &Request, find: impl Fn(&str) -> Result<Installation>, operations: &impl Operations) -> Result<Value> {
+/// Performs `request` on the fan-control `find` finds. The result is JSON, as
+/// it would come back from another process.
+pub fn perform(request: &Request, find: impl Fn() -> Option<Installation>, operations: &impl Operations) -> Result<Value> {
+    let installation = || find().ok_or(Error::FanControlNotFound);
     match request {
         Request::Ping => Ok(Value::Null),
-        Request::Apply { install, config, start } => {
-            let outcome = operations.apply(&find(install)?, config, *start)?;
+        Request::Apply { config, start } => {
+            let outcome = operations.apply(&installation()?, config, *start)?;
             serde_json::to_value(outcome).map_err(|e| Error::msg(format!("Could not encode the result: {e}")))
         }
-        Request::Start { install } => operations.start(&find(install)?).map(|()| Value::Null),
-        Request::WriteHardware { install } => operations.write_hardware(&find(install)?).map(|()| Value::Null),
+        Request::Start => operations.start(&installation()?).map(|()| Value::Null),
+        Request::WriteHardware => operations.write_hardware(&installation()?).map(|()| Value::Null),
     }
-}
-
-/// The installation with `id` among `installations`.
-pub fn find_in(installations: &[Installation], id: &str) -> Result<Installation> {
-    installations
-        .iter()
-        .find(|i| i.id == id)
-        .cloned()
-        .ok_or_else(|| Error::msg(format!("No fan-control installation \"{id}\"")))
 }
 
 #[cfg(test)]
@@ -123,7 +113,7 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
-    use crate::install::InstallKind;
+    use crate::install::{InstallKind, Launch};
 
     #[derive(Default)]
     struct Recorder {
@@ -132,27 +122,26 @@ mod tests {
 
     impl Operations for Recorder {
         fn apply(&self, install: &Installation, config: &str, start: bool) -> Result<ApplyOutcome> {
-            self.calls.borrow_mut().push(format!("apply {} {config} {start}", install.id));
+            self.calls.borrow_mut().push(format!("apply {:?} {config} {start}", install.kind));
             Ok(ApplyOutcome { was_running: true, started: true })
         }
         fn start(&self, install: &Installation) -> Result<()> {
-            self.calls.borrow_mut().push(format!("start {}", install.id));
+            self.calls.borrow_mut().push(format!("start {:?}", install.kind));
             Ok(())
         }
         fn write_hardware(&self, install: &Installation) -> Result<()> {
-            self.calls.borrow_mut().push(format!("write-hardware {}", install.id));
+            self.calls.borrow_mut().push(format!("write-hardware {:?}", install.kind));
             Err(Error::msg("no driver"))
         }
     }
 
-    fn installations() -> Vec<Installation> {
-        vec![Installation {
-            id: "windows".into(),
+    fn windows_installation() -> Option<Installation> {
+        Some(Installation {
             kind: InstallKind::Windows,
-            launch: Some(vec!["C:\\fan-control\\fan-control.exe".into()]),
+            launch: Launch::program("C:\\fan-control\\fan-control.exe"),
             config_dir: PathBuf::from("C:\\config"),
             cache_dir: PathBuf::from("C:\\cache"),
-        }]
+        })
     }
 
     #[test]
@@ -160,11 +149,11 @@ mod tests {
         let cases = [
             (Request::Ping, serde_json::json!({ "op": "ping" })),
             (
-                Request::Apply { install: "windows".into(), config: "my config".into(), start: true },
-                serde_json::json!({ "op": "apply", "install": "windows", "config": "my config", "start": true }),
+                Request::Apply { config: "my config".into(), start: true },
+                serde_json::json!({ "op": "apply", "config": "my config", "start": true }),
             ),
-            (Request::Start { install: "native".into() }, serde_json::json!({ "op": "start", "install": "native" })),
-            (Request::WriteHardware { install: "flatpak".into() }, serde_json::json!({ "op": "writeHardware", "install": "flatpak" })),
+            (Request::Start, serde_json::json!({ "op": "start" })),
+            (Request::WriteHardware, serde_json::json!({ "op": "writeHardware" })),
         ];
         for (request, json) in cases {
             assert_eq!(serde_json::to_value(&request).unwrap(), json);
@@ -176,8 +165,8 @@ mod tests {
     fn refuses_requests_it_does_not_know() {
         for unknown in [
             serde_json::json!({ "op": "run", "command": ["cmd.exe"] }),
-            serde_json::json!({ "op": "apply", "install": "windows" }),
-            serde_json::json!({ "install": "windows" }),
+            serde_json::json!({ "op": "apply", "start": true }),
+            serde_json::json!({ "config": "quiet" }),
         ] {
             assert!(serde_json::from_value::<Request>(unknown.clone()).is_err(), "{unknown}");
         }
@@ -198,27 +187,25 @@ mod tests {
     }
 
     #[test]
-    fn performs_each_request_on_its_installation() {
-        let installs = installations();
-        let find = |id: &str| find_in(&installs, id);
+    fn performs_each_request_on_the_fan_control_it_finds() {
         let recorder = Recorder::default();
 
-        let apply = Request::Apply { install: "windows".into(), config: "quiet".into(), start: false };
-        assert_eq!(perform(&apply, find, &recorder).unwrap(), serde_json::json!({ "wasRunning": true, "started": true }));
-        assert_eq!(perform(&Request::Start { install: "windows".into() }, find, &recorder).unwrap(), Value::Null);
-        let error = perform(&Request::WriteHardware { install: "windows".into() }, find, &recorder).unwrap_err();
+        let apply = Request::Apply { config: "quiet".into(), start: false };
+        let outcome = perform(&apply, windows_installation, &recorder).unwrap();
+        assert_eq!(outcome, serde_json::json!({ "wasRunning": true, "started": true }));
+        assert_eq!(perform(&Request::Start, windows_installation, &recorder).unwrap(), Value::Null);
+        let error = perform(&Request::WriteHardware, windows_installation, &recorder).unwrap_err();
         assert_eq!(error.to_string(), "no driver", "a failure comes back as it happened");
-        assert_eq!(perform(&Request::Ping, find, &recorder).unwrap(), Value::Null);
+        assert_eq!(perform(&Request::Ping, windows_installation, &recorder).unwrap(), Value::Null);
 
-        assert_eq!(*recorder.calls.borrow(), ["apply windows quiet false", "start windows", "write-hardware windows"]);
+        assert_eq!(*recorder.calls.borrow(), ["apply Windows quiet false", "start Windows", "write-hardware Windows"]);
     }
 
     #[test]
-    fn does_nothing_for_an_installation_it_does_not_know() {
-        let installs = installations();
+    fn does_nothing_when_fan_control_is_not_found() {
         let recorder = Recorder::default();
-        let error = perform(&Request::Start { install: "elsewhere".into() }, |id| find_in(&installs, id), &recorder).unwrap_err();
-        assert!(error.to_string().contains("elsewhere"), "{error}");
+        let error = perform(&Request::Start, || None, &recorder).unwrap_err();
+        assert_eq!(error.to_string(), "fan-control was not found");
         assert!(recorder.calls.borrow().is_empty());
     }
 }

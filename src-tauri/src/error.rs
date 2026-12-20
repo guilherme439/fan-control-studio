@@ -26,6 +26,9 @@ pub enum Error {
     #[error("A configuration named \"{0}\" already exists")]
     AlreadyExists(String),
 
+    #[error("fan-control was not found")]
+    FanControlNotFound,
+
     #[error("The administrator permission prompt was declined")]
     ElevationCancelled,
 
@@ -49,7 +52,7 @@ impl Error {
 
     pub fn kind(&self) -> &str {
         match self {
-            Error::Message(_) => "message",
+            Error::Message(_) | Error::FanControlNotFound => "message",
             Error::Io { .. } => "io",
             Error::Parse { .. } => "parse",
             Error::Conflict(_) => "conflict",

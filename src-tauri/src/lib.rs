@@ -36,7 +36,8 @@ use crate::install::Installation;
 use crate::privileged::Request;
 
 struct AppState {
-    installations: Mutex<Vec<Installation>>,
+    /// The fan-control this editor works with, if one was found.
+    installation: Mutex<Option<Installation>>,
     runner: Runner,
 }
 
@@ -67,17 +68,17 @@ impl Runner {
 struct Environment {
     os: &'static str,
     app_version: String,
-    installations: Vec<Installation>,
+    installation: Option<Installation>,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct InstallState {
+struct FanControlState {
     settings: settings::Settings,
     configs: Vec<store::ConfigEntry>,
     hardware: Option<hardware::HardwareList>,
     hardware_error: Option<String>,
-    running: Vec<process::RunningInstance>,
+    running: bool,
     /// fan-control 26.01 on Windows crashes at startup without its cache
     /// folder, and does not create it.
     cache_dir_exists: bool,
@@ -87,34 +88,34 @@ struct InstallState {
 
 #[tauri::command]
 async fn get_environment(app: AppHandle, state: State<'_, AppState>, refresh: bool) -> Result<Environment> {
-    let installations = if refresh {
+    let installation = if refresh {
         let found = blocking(|| Ok(install::detect())).await?;
-        *state.installations.lock().unwrap() = found.clone();
+        *state.installation.lock().unwrap() = found.clone();
         found
     } else {
-        state.installations.lock().unwrap().clone()
+        state.installation.lock().unwrap().clone()
     };
     Ok(Environment {
         os: std::env::consts::OS,
         app_version: app.package_info().version.to_string(),
-        installations,
+        installation,
     })
 }
 
 #[tauri::command]
-async fn get_install_state(state: State<'_, AppState>, install_id: String) -> Result<InstallState> {
-    let install = find_install(&state, &install_id)?;
+async fn get_fan_control_state(state: State<'_, AppState>) -> Result<FanControlState> {
+    let install = installation(&state)?;
     blocking(move || {
         let (hardware, hardware_error) = match hardware::read(&install.config_dir) {
             Ok(list) => (list, None),
             Err(e) => (None, Some(e.to_string())),
         };
-        Ok(InstallState {
+        Ok(FanControlState {
             settings: settings::read(&install.config_dir)?,
             configs: store::list(&install.config_dir)?,
             hardware,
             hardware_error,
-            running: process::find_running(),
+            running: !process::find_running().is_empty(),
             cache_dir_exists: install.cache_dir.is_dir(),
             has_cached_config: install.cached_config().is_file(),
         })
@@ -123,8 +124,8 @@ async fn get_install_state(state: State<'_, AppState>, install_id: String) -> Re
 }
 
 #[tauri::command]
-async fn read_config(state: State<'_, AppState>, install_id: String, name: String) -> Result<store::LoadedConfig> {
-    let install = find_install(&state, &install_id)?;
+async fn read_config(state: State<'_, AppState>, name: String) -> Result<store::LoadedConfig> {
+    let install = installation(&state)?;
     blocking(move || store::read(&install.config_dir, &name)).await
 }
 
@@ -134,13 +135,12 @@ async fn read_config(state: State<'_, AppState>, install_id: String, name: Strin
 async fn save_config(
     app: AppHandle,
     state: State<'_, AppState>,
-    install_id: String,
     name: String,
     config: Config,
     revision: Option<String>,
     overwrite: bool,
 ) -> Result<String> {
-    let install = find_install(&state, &install_id)?;
+    let install = installation(&state)?;
     let backups = backup_dir(&app)?;
     blocking(move || {
         let expect = match (&revision, overwrite) {
@@ -153,46 +153,46 @@ async fn save_config(
 }
 
 #[tauri::command]
-async fn create_config(app: AppHandle, state: State<'_, AppState>, install_id: String, name: String, config: Config) -> Result<String> {
-    let install = find_install(&state, &install_id)?;
+async fn create_config(app: AppHandle, state: State<'_, AppState>, name: String, config: Config) -> Result<String> {
+    let install = installation(&state)?;
     let backups = backup_dir(&app)?;
     blocking(move || store::write(&install.config_dir, &backups, &name, &config, store::Expect::New)).await
 }
 
 #[tauri::command]
-async fn delete_config(app: AppHandle, state: State<'_, AppState>, install_id: String, name: String) -> Result<()> {
-    let install = find_install(&state, &install_id)?;
+async fn delete_config(app: AppHandle, state: State<'_, AppState>, name: String) -> Result<()> {
+    let install = installation(&state)?;
     let backups = backup_dir(&app)?;
     blocking(move || store::delete(&install.config_dir, &backups, &name)).await
 }
 
 /// Renames a configuration, and fan-control's choice of it with it.
 #[tauri::command]
-async fn rename_config(state: State<'_, AppState>, install_id: String, from: String, to: String) -> Result<()> {
-    let install = find_install(&state, &install_id)?;
+async fn rename_config(state: State<'_, AppState>, from: String, to: String) -> Result<()> {
+    let install = installation(&state)?;
     blocking(move || rename_configuration(&install.config_dir, &from, &to)).await
 }
 
 fn rename_configuration(config_dir: &Path, from: &str, to: &str) -> Result<()> {
     store::rename(config_dir, from, to)?;
     if settings::read(config_dir)?.current_config.as_deref() == Some(from) {
-        settings::set_current_config(config_dir, Some(to))?;
+        settings::set_current_config(config_dir, to)?;
     }
     Ok(())
 }
 
 #[tauri::command]
-async fn apply_config(window: WebviewWindow, state: State<'_, AppState>, install_id: String, name: String, start: bool) -> Result<apply::ApplyOutcome> {
-    let request = Request::Apply { install: install_id, config: name, start };
+async fn apply_config(window: WebviewWindow, state: State<'_, AppState>, name: String, start: bool) -> Result<apply::ApplyOutcome> {
+    let request = Request::Apply { config: name, start };
     let privileged = Privileged::new(&state, &window);
     let outcome = blocking(move || privileged.run(request)).await?;
     serde_json::from_value(outcome).map_err(|e| Error::msg(format!("Could not read the result of applying: {e}")))
 }
 
 #[tauri::command]
-async fn start_fan_control(window: WebviewWindow, state: State<'_, AppState>, install_id: String) -> Result<()> {
+async fn start_fan_control(window: WebviewWindow, state: State<'_, AppState>) -> Result<()> {
     let privileged = Privileged::new(&state, &window);
-    blocking(move || privileged.run(Request::Start { install: install_id }).map(|_| ())).await
+    blocking(move || privileged.run(Request::Start).map(|_| ())).await
 }
 
 /// Has fan-control list the hardware again, and reads the new list. This
@@ -200,45 +200,38 @@ async fn start_fan_control(window: WebviewWindow, state: State<'_, AppState>, in
 /// `--write-hardware` lists and exits before fan-control takes its
 /// single-instance lock.
 #[tauri::command]
-async fn refresh_hardware(window: WebviewWindow, state: State<'_, AppState>, install_id: String) -> Result<hardware::HardwareList> {
-    let install = find_install(&state, &install_id)?;
+async fn refresh_hardware(window: WebviewWindow, state: State<'_, AppState>) -> Result<hardware::HardwareList> {
+    let install = installation(&state)?;
     let privileged = Privileged::new(&state, &window);
-    blocking(move || hardware_list(&install, &privileged)).await
+    blocking(move || hardware_list(&install.config_dir, &privileged)).await
 }
 
-/// [`refresh_hardware`], as the window opens. Returns nothing when
-/// fan-control's program was not found, or when listing would need a
-/// permission prompt because the one at launch was declined.
+/// [`refresh_hardware`], as the window opens. Returns nothing when listing
+/// would need a permission prompt because the one at launch was declined.
 #[tauri::command]
 async fn refresh_hardware_at_launch(
     window: WebviewWindow,
     state: State<'_, AppState>,
-    install_id: String,
 ) -> Result<Option<hardware::HardwareList>> {
-    let install = find_install(&state, &install_id)?;
-    if install.launch.is_none() {
-        return Ok(None);
-    }
+    let install = installation(&state)?;
     let privileged = Privileged::new(&state, &window);
     blocking(move || {
         if !privileged.is_ready() {
             return Ok(None);
         }
-        hardware_list(&install, &privileged).map(Some)
+        hardware_list(&install.config_dir, &privileged).map(Some)
     })
     .await
 }
 
-fn hardware_list(install: &Installation, privileged: &Privileged) -> Result<hardware::HardwareList> {
-    hardware::refresh_with(&install.config_dir, || {
-        privileged.run(Request::WriteHardware { install: install.id.clone() }).map(|_| ())
-    })
+fn hardware_list(config_dir: &Path, privileged: &Privileged) -> Result<hardware::HardwareList> {
+    hardware::refresh_with(config_dir, || privileged.run(Request::WriteHardware).map(|_| ()))
 }
 
 /// Work that needs fan-control's rights, with what it needs to run off the
 /// window's thread.
 struct Privileged {
-    installations: Vec<Installation>,
+    installation: Option<Installation>,
     runner: Runner,
     /// The window a permission prompt belongs to.
     #[cfg_attr(not(windows), allow(dead_code))]
@@ -248,7 +241,7 @@ struct Privileged {
 impl Privileged {
     fn new(state: &AppState, window: &WebviewWindow) -> Self {
         Privileged {
-            installations: state.installations.lock().unwrap().clone(),
+            installation: state.installation.lock().unwrap().clone(),
             runner: state.runner.clone(),
             owner: owner_window(window),
         }
@@ -256,7 +249,7 @@ impl Privileged {
 
     fn run(&self, request: Request) -> Result<serde_json::Value> {
         match &self.runner {
-            Runner::Here => privileged::perform(&request, |id| privileged::find_in(&self.installations, id), &privileged::System),
+            Runner::Here => privileged::perform(&request, || self.installation.clone(), &privileged::System),
             #[cfg(windows)]
             Runner::Helper(helper) => helper.run(&request, self.owner),
         }
@@ -274,23 +267,23 @@ impl Privileged {
 }
 
 #[tauri::command]
-async fn create_cache_dir(state: State<'_, AppState>, install_id: String) -> Result<()> {
-    let install = find_install(&state, &install_id)?;
+async fn create_cache_dir(state: State<'_, AppState>) -> Result<()> {
+    let install = installation(&state)?;
     std::fs::create_dir_all(&install.cache_dir).map_err(|e| Error::io(format!("Could not create {}", install.cache_dir.display()), e))
 }
 
 #[tauri::command]
-async fn clear_cached_config(state: State<'_, AppState>, install_id: String) -> Result<()> {
-    let install = find_install(&state, &install_id)?;
+async fn clear_cached_config(state: State<'_, AppState>) -> Result<()> {
+    let install = installation(&state)?;
     apply::clear_cache(&install)
 }
 
 /// Opens fan-control's configuration folder, or this editor's backups, in
 /// the file manager.
 #[tauri::command]
-async fn open_folder(app: AppHandle, state: State<'_, AppState>, install_id: String, which: String) -> Result<()> {
+async fn open_folder(app: AppHandle, state: State<'_, AppState>, which: String) -> Result<()> {
     let folder = match which.as_str() {
-        "config" => find_install(&state, &install_id)?.config_dir,
+        "config" => installation(&state)?.config_dir,
         "backups" => backup_dir(&app)?,
         other => return Err(Error::msg(format!("Unknown folder {other}"))),
     };
@@ -331,8 +324,8 @@ fn is_web_address(url: &str) -> bool {
     url.starts_with("https://") && !url.chars().any(|c| c.is_whitespace() || c == '"')
 }
 
-fn find_install(state: &AppState, id: &str) -> Result<Installation> {
-    privileged::find_in(&state.installations.lock().unwrap(), id)
+fn installation(state: &AppState) -> Result<Installation> {
+    state.installation.lock().unwrap().clone().ok_or(Error::FanControlNotFound)
 }
 
 fn backup_dir(app: &AppHandle) -> Result<PathBuf> {
@@ -366,7 +359,7 @@ fn start_helper_at_launch(app: &AppHandle) {
         let Runner::Helper(helper) = &state.runner else {
             return;
         };
-        if !state.installations.lock().unwrap().iter().any(|i| i.launch.is_some()) {
+        if state.installation.lock().unwrap().is_none() {
             return;
         }
         let helper = helper.clone();
@@ -405,7 +398,7 @@ pub fn run_helper_if_asked() -> Option<i32> {
 pub fn run() {
     tauri::Builder::default()
         .manage(AppState {
-            installations: Mutex::new(install::detect()),
+            installation: Mutex::new(install::detect()),
             runner: Runner::for_this_process(),
         })
         .setup(|app| {
@@ -417,7 +410,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_environment,
-            get_install_state,
+            get_fan_control_state,
             read_config,
             save_config,
             create_config,

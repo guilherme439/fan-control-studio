@@ -71,9 +71,7 @@ pub fn run_if_asked() -> Option<i32> {
     }
     let code = match (args.get(2), args.get(3).and_then(|pid| pid.parse::<u32>().ok())) {
         (Some(pipe), Some(window)) if args.len() == 4 && is_helper_pipe(pipe) => {
-            let perform = |request: &Request| {
-                privileged::perform(request, |id| privileged::find_in(&install::detect(), id), &privileged::System)
-            };
+            let perform = |request: &Request| privileged::perform(request, install::detect, &privileged::System);
             match serve(pipe, window, perform) {
                 Ok(()) => 0,
                 Err(_) => 1,
@@ -411,15 +409,15 @@ mod tests {
     fn a_helper_performs_what_the_window_asks_and_ends_when_it_closes() {
         let (mut window, helper) = served_pipe(|request| match request {
             Request::Ping => Ok(Value::Null),
-            Request::Start { install } => Ok(serde_json::json!({ "started": install })),
+            Request::Start => Ok(serde_json::json!({ "started": true })),
             _ => Err(Error::Conflict("quiet".into())),
         });
 
         assert_eq!(window.request(&Request::Ping).unwrap().into_result().unwrap(), Value::Null);
-        let started = window.request(&Request::Start { install: "windows".into() }).unwrap();
-        assert_eq!(started.into_result().unwrap(), serde_json::json!({ "started": "windows" }));
+        let started = window.request(&Request::Start).unwrap();
+        assert_eq!(started.into_result().unwrap(), serde_json::json!({ "started": true }));
         let error = window
-            .request(&Request::WriteHardware { install: "windows".into() })
+            .request(&Request::WriteHardware)
             .unwrap()
             .into_result()
             .unwrap_err();
