@@ -146,7 +146,7 @@
     e.preventDefault()
     studio.edit((c) => moveControl(c, index, to))
     await tick()
-    list?.querySelectorAll<HTMLElement>('.grip')[to]?.focus()
+    list?.querySelectorAll<HTMLElement>('.grip:not([tabindex="-1"])')[to]?.focus()
   }
 
   function remove(index: number) {
@@ -155,6 +155,24 @@
     studio.toast('info', `Removed "${name}". fan-control will leave that fan alone.`, { label: 'Undo', run: () => studio.undo() })
   }
 </script>
+
+{#snippet handle(index: number, first: boolean)}
+  <!-- Two per card, one in each side margin. Only the first takes the keyboard. -->
+  <button
+    class="grip"
+    aria-label="Move {config.Control[index].name}"
+    aria-hidden={first ? undefined : 'true'}
+    tabindex={first ? undefined : -1}
+    title="Drag to reorder"
+    onpointerdown={(e) => startMove(e, index)}
+    onpointermove={followPointer}
+    onpointerup={endMove}
+    onpointercancel={endMove}
+    onkeydown={(e) => moveByKey(e, index)}
+  >
+    <Icon name="grip" size={16} />
+  </button>
+{/snippet}
 
 <section class="panel">
   <div class="head">
@@ -189,37 +207,26 @@
         style:transform={drag ? `translateY(${lifted ? drag.offset : shiftOf(index)}px)` : undefined}
         {@attach revealAs('fan', control.name)}
       >
-        <div class="top">
-          {#if color && control.input}
-            <ColorDot curve={control.input} {color} />
-          {:else}
-            <span class="dot" style:border="1.5px solid var(--border-strong)" title="No curve: fan-control leaves this fan alone"></span>
-          {/if}
-          <NameField value={control.name} nodeRef={{ kind: 'Control', index }} label="Fan name" />
-          <Switch
-            checked={control.active}
-            label={control.active ? 'fan-control drives this fan' : 'fan-control leaves this fan alone'}
-            onchange={(v) => studio.edit((c) => (c.Control[index].active = v))}
-          />
-          <Menu
-            label="Fan actions"
-            small
-            items={[{ label: 'Remove', icon: 'trash', danger: true, onclick: () => remove(index) }]}
-          />
-        </div>
-        <div class="rows">
-          <button
-            class="grip"
-            aria-label="Move {control.name}"
-            title="Drag to reorder"
-            onpointerdown={(e) => startMove(e, index)}
-            onpointermove={followPointer}
-            onpointerup={endMove}
-            onpointercancel={endMove}
-            onkeydown={(e) => moveByKey(e, index)}
-          >
-            <Icon name="grip" size={18} />
-          </button>
+        {@render handle(index, true)}
+        <div class="body">
+          <div class="top">
+            {#if color && control.input}
+              <ColorDot curve={control.input} {color} />
+            {:else}
+              <span class="dot" style:border="1.5px solid var(--border-strong)" title="No curve: fan-control leaves this fan alone"></span>
+            {/if}
+            <NameField value={control.name} nodeRef={{ kind: 'Control', index }} label="Fan name" />
+            <Switch
+              checked={control.active}
+              label={control.active ? 'fan-control drives this fan' : 'fan-control leaves this fan alone'}
+              onchange={(v) => studio.edit((c) => (c.Control[index].active = v))}
+            />
+            <Menu
+              label="Fan actions"
+              small
+              items={[{ label: 'Remove', icon: 'trash', danger: true, onclick: () => remove(index) }]}
+            />
+          </div>
           <label class="line">
             <span class="label">Curve</span>
             <select class="field" value={control.input ?? ''} onchange={(e) => setInput(index, e.currentTarget.value)}>
@@ -250,10 +257,11 @@
               {/each}
             </select>
           </label>
+          {#each issues as issue, i (i)}
+            <div class="issue {issue.severity}"><Icon name={issue.severity === 'error' ? 'error' : 'warning'} size={14} /><span>{issue.message}</span></div>
+          {/each}
         </div>
-        {#each issues as issue, i (i)}
-          <div class="issue {issue.severity}"><Icon name={issue.severity === 'error' ? 'error' : 'warning'} size={14} /><span>{issue.message}</span></div>
-        {/each}
+        {@render handle(index, false)}
       </li>
     {/each}
   </ul>
@@ -292,15 +300,20 @@
     padding: 0;
     list-style: none;
   }
+  /* The card's side padding holds its two drag handles, so it stays 12px on each side. */
   .fan {
     position: relative;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding: 10px 12px;
+    display: grid;
+    grid-template-columns: 12px minmax(0, 1fr) 12px;
+    padding: 10px 0;
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--surface);
+  }
+  .body {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
   }
   .fans {
     position: relative;
@@ -322,30 +335,25 @@
     border-radius: var(--radius);
     background: var(--accent-soft);
   }
-  .rows {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-  /* The handle fills the space left of the Curve and Output labels. */
+  /* Each handle fills its side padding, top to bottom, the card's padding included. */
   .grip {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: -3px;
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 20px;
+    margin: -10px 0;
     padding: 0;
     border: none;
-    border-radius: 5px;
     background: transparent;
     color: var(--muted);
     cursor: grab;
     opacity: 0.5;
     touch-action: none;
+  }
+  .grip:first-child {
+    border-radius: calc(var(--radius) - 1px) 0 0 calc(var(--radius) - 1px);
+  }
+  .grip:last-child {
+    border-radius: 0 calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0;
   }
   .grip:hover {
     background: var(--surface-3);
