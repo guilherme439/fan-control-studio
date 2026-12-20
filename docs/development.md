@@ -26,46 +26,59 @@ The same commands work on Windows and Linux. Run `npm install` once first.
 | `npm run test:backend` | Backend tests (`cargo test`) |
 | `npm run check` | Type checks (svelte-check, tsc) |
 | `npm run test:all` | Type checks, then both test suites: what CI runs, minus the build |
-| `npm run bundle` | Installers, in `src-tauri/target/release/bundle` |
+| `npm run bundle` | Installers, in `backend/target/release/bundle` |
 
-Both builds run the window with the user's rights. On Windows, for an administrator's account, the window starts a helper with administrator rights at launch: the same program, started with `--privileged-helper`, through one permission prompt. See `src-tauri/src/helper.rs`. `cargo test` runs the helper end to end without the prompt (`src-tauri/tests/helper.rs`).
+Both builds run the window with the user's rights. On Windows, for an administrator's account, the window starts a helper with administrator rights at launch: the same program, started with `--privileged-helper`, through one permission prompt. See `backend/src/rights/helper.rs`. `cargo test` runs the helper end to end without the prompt (`backend/tests/helper.rs`).
 
 ## Layout
 
+Everything that knows fan-control lives in two folders: `frontend/fan-control/` and `backend/src/fan_control/`. The rest of the interface works on the studio's own model of a configuration (`frontend/studio/config.ts`): fans, curves and temperatures, in its own words. `frontend/fan-control/convert.ts` translates between that model and fan-control's file.
+
 ```
-src/                     the interface
-  App.svelte             the window
-  components/            the two tabs' panels, the curve chart, pickers, dialogs
-  lib/
-    types.ts             fan-control's configuration, as its files spell it
-    model.ts             operations that keep links between items whole
-    evaluate.ts          how fan-control computes each curve, for drawing
-    validate.ts          what fan-control would reject or change
-    hardware.ts          presenting fan-control's hardware list
-    temperatures.ts      temperatures and sensors, as the pickers list them
-    studio.svelte.ts     the editor's state: open configuration, undo, saving
-    api.ts               calls to the backend
-src-tauri/               the backend
+frontend/                   the interface
+  App.svelte                the window
+  fan-control/              fan-control, as the interface sees it
+    schema.ts               fan-control's configuration file, as it spells it
+    convert.ts              that file to the studio's model, and back
+    client.ts               fan-control's files and fan-control itself, in the studio's terms
+    backend.ts              the backend's commands
+    speeds.ts               how fan-control computes each curve's speed
+    issues.ts               what fan-control would reject or change
+    links.ts                which item a name reaches, and what may follow what
+    hardware.ts             fan-control's hardware list: devices and names
+    configNames.ts          what a configuration may be called
+  studio/                   the editor
+    config.ts               the studio's model of a configuration
+    names.ts                names, and the links they make
+    fans.ts, curves.ts, temperatures.ts, hardware.ts
+                            operations on each kind of item
+    studio.svelte.ts        the editor's state: open configuration, saving, applying
+    history.svelte.ts       undo and redo
+    dialogs.svelte.ts, toasts.svelte.ts
+                            questions and messages
+  preferences/              curve colors, curve order and card size, kept on this computer
+  ui/                       the components
+    fans/, curves/, temperatures/
+                            each tab's panels and cards
+    shell/                  the top bar, banners, welcome screen, toasts and dialogs
+    controls/               small shared controls
+backend/                    the backend, in Rust
   src/
-    config.rs            the configuration file, read and written
-    store.rs             configuration files: list, atomic writes, backups
-    settings.rs          settings.toml
-    hardware.rs          hardware.toml and --write-hardware
-    install.rs           finding fan-control and its folders
-    process.rs           finding, stopping and starting fan-control
-    apply.rs             applying a configuration
-    privileged.rs        the work that needs fan-control's rights, as requests
-    helper.rs            the administrator helper on Windows, and its pipe
-    elevation.rs         administrator rights on Windows
-    lib.rs               the commands the interface calls
-  tests/helper.rs        the helper, end to end
-docs/                    this documentation
+    lib.rs                  the app's state and the commands it offers
+    commands/               the commands the interface calls
+    fan_control/            fan-control's files, finding it, running it, applying a configuration
+      process/              finding, stopping and starting fan-control
+    rights/                 the work that needs fan-control's rights, and the administrator helper on Windows
+    backups.rs              copies of every configuration replaced
+    files.rs                reading files, and writing them atomically
+  tests/helper.rs           the helper, end to end
+docs/                       this documentation
 ```
 
 ## Principles
 
-- **fan-control decides; this draws.** Add no behavior fan-control does not have. When fan-control gains a feature, the types in `types.ts` and `config.rs` follow it.
-- **Match fan-control's own rules.** `evaluate.ts` follows fan-control's code, and its tests use fan-control's own expectations. `validate.ts` mirrors what fan-control does when it loads a file.
+- **fan-control decides; this draws.** Add no behavior fan-control does not have. When fan-control gains a feature, `frontend/fan-control/schema.ts` and `backend/src/fan_control/config.rs` follow it.
+- **Match fan-control's own rules.** `speeds.ts` follows fan-control's code, and its tests use fan-control's own expectations. `issues.ts` mirrors what fan-control does when it loads a file.
 - **Never lose a user's file.** Keep unknown keys, write atomically, back up, and detect changes made by other programs.
 
 ## Testing against fan-control
@@ -78,5 +91,5 @@ Unit tests cover the file format, the rules above, and the process handling that
 
 ## Supporting a new fan-control version
 
-1. Read what changed in fan-control's configuration format and loading rules, and follow it in `types.ts`, `config.rs`, `evaluate.ts` and `validate.ts`.
+1. Read what changed in fan-control's configuration format and loading rules, and follow it in `frontend/fan-control/` and `backend/src/fan_control/config.rs`.
 2. Add a row to the **Supported versions** table in the README.

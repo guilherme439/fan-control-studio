@@ -161,7 +161,6 @@ Banners at the top cover fan-control itself:
 | **Disable all controls is on** | fan-control's own setting that makes it drive no fan. Turn it off in fan-control. |
 | **fan-control kept unsaved changes from its own window** | fan-control saved unsaved edits from its own window when it closed, and will load those instead of your file. Apply, or **Discard them**, puts your file back in charge. |
 | **fan-control may not start** | fan-control 26.01 on Windows does not start without its cache folder. **Create the folder** fixes it. |
-| **This editor was made for fan-control 26.01** | Your fan-control is a different version. Check the result in fan-control's own window. |
 
 ## Troubleshooting
 

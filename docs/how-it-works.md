@@ -60,7 +60,7 @@ Fan Control Studio's window does not run as administrator. Windows keeps an admi
 - **When the window opens, it starts a helper** with administrator rights. This is the one permission prompt. The helper is the same program, started without a window.
 - **The helper does three things only:** apply a configuration, start fan-control, and read the hardware list. Everything else, such as editing and saving configurations, happens in the window with your own rights.
 - **The two talk over a private channel** (a named pipe). Only your account can open it, only from this computer, and only one program at a time. The window accepts only the helper it started, and the helper serves only the window that started it.
-- **The helper never runs a command it is sent.** A request names the fan-control installation; the helper finds fan-control's program itself.
+- **The helper never runs a command it is sent.** A request says what to do; the helper finds fan-control's program itself.
 - **The helper ends when the window closes.** fan-control keeps running.
 
 If you decline the prompt, the window still opens; the first action that needs the helper asks again. On a standard (non-administrator) account, fan-control runs with your own rights, so there is no helper and no prompt.
@@ -79,4 +79,4 @@ Fan Control Studio's configuration types mirror fan-control's own, key for key, 
 
 ## Compatibility
 
-Fan Control Studio is written against fan-control 26.01's configuration format. fan-control's configuration files carry no version number, so Fan Control Studio compares the installed fan-control's version with the one it was tested against, and says so when they differ.
+Fan Control Studio is written against fan-control 26.01's configuration format. fan-control's configuration files carry no version number, so nothing checks that the two match: with another version of fan-control, check the result in fan-control's own window.
