@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
   applyConfig: vi.fn(),
   startFanControl: vi.fn(),
   refreshHardware: vi.fn(),
+  refreshHardwareAtLaunch: vi.fn(),
   createCacheDir: vi.fn(),
   clearCachedConfig: vi.fn(),
   openFolder: vi.fn(),
