@@ -1,9 +1,8 @@
 //! fan-control's `settings.toml`: which configuration it loads, and whether
 //! it is set to leave every fan alone.
 //!
-//! This editor reads a few keys and writes one, `current_config`, editing the
-//! file in place so every other setting, and any this editor does not know,
-//! stays as fan-control wrote it.
+//! This editor reads two keys and writes one, `current_config`, editing the
+//! file in place so every other setting stays as fan-control wrote it.
 
 use std::path::Path;
 
@@ -24,6 +23,7 @@ pub struct Settings {
     pub inactive: bool,
 }
 
+/// The settings, or fan-control's defaults when it has not written any.
 pub fn read(config_dir: &Path) -> Result<Settings> {
     let path = config_dir.join(FILE_NAME);
     let Some(text) = read_text_if_present(&path)? else {
@@ -46,9 +46,9 @@ pub fn set_current_config(config_dir: &Path, name: &str) -> Result<()> {
 }
 
 fn parse(text: &str) -> Result<DocumentMut> {
-    text.parse::<DocumentMut>().map_err(|e| Error::Parse {
+    text.parse::<DocumentMut>().map_err(|error| Error::Parse {
         file: FILE_NAME.to_string(),
-        message: e.to_string(),
+        message: error.to_string(),
     })
 }
 
@@ -56,7 +56,13 @@ fn parse(text: &str) -> Result<DocumentMut> {
 mod tests {
     use super::*;
 
-    const WRITTEN_BY_FAN_CONTROL: &str = "theme = \"Dark\"\nupdate_delay = 1500\ncurrent_config = \"my config\"\nstart_at_login = true\ninactive = false\nstart_minimized = true\n";
+    const WRITTEN_BY_FAN_CONTROL: &str = r#"theme = "Dark"
+update_delay = 1500
+current_config = "my config"
+start_at_login = true
+inactive = false
+start_minimized = true
+"#;
 
     #[test]
     fn reads_the_keys_it_needs() {
@@ -94,16 +100,23 @@ mod tests {
     #[test]
     fn keeps_comments_and_settings_it_does_not_know() {
         let dir = tempfile::tempdir().unwrap();
-        let by_hand = "# tuned by hand\ntheme = \"Light\"  # not the default\nfuture_setting = [1, 2]\n\n[window]\nwidth = 800\n";
-        std::fs::write(dir.path().join(FILE_NAME), by_hand).unwrap();
+        let top = r#"# tuned by hand
+theme = "Light"  # not the default
+future_setting = [1, 2]
+"#;
+        let window = r#"[window]
+width = 800
+"#;
+        std::fs::write(dir.path().join(FILE_NAME), format!("{top}\n{window}")).unwrap();
 
         set_current_config(dir.path(), "é night").unwrap();
 
         let text = std::fs::read_to_string(dir.path().join(FILE_NAME)).unwrap();
-        assert!(text.starts_with("# tuned by hand\ntheme = \"Light\"  # not the default\nfuture_setting = [1, 2]\n"), "{text}");
-        assert!(text.contains("[window]\nwidth = 800\n"), "{text}");
+        assert!(text.starts_with(top), "{text}");
+        assert!(text.contains(window), "{text}");
         let doc: toml::Table = toml::from_str(&text).unwrap();
-        assert_eq!(doc["current_config"].as_str(), Some("é night"), "a top-level key, not one inside [window]: {text}");
+        let current = doc["current_config"].as_str();
+        assert_eq!(current, Some("é night"), "a top-level key, not one inside [window]: {text}");
     }
 
     #[test]
@@ -114,7 +127,8 @@ mod tests {
 
         let error = set_current_config(dir.path(), "night").unwrap_err();
         assert!(matches!(&error, Error::Parse { file, .. } if file == FILE_NAME), "{error}");
-        assert_eq!(std::fs::read_to_string(dir.path().join(FILE_NAME)).unwrap(), damaged, "not replaced by a file with only current_config");
+        let text = std::fs::read_to_string(dir.path().join(FILE_NAME)).unwrap();
+        assert_eq!(text, damaged, "not replaced by a file with only current_config");
         assert!(matches!(read(dir.path()), Err(Error::Parse { .. })));
     }
 }

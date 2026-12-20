@@ -10,15 +10,15 @@ use crate::fan_control::install::Launch;
 /// Runs fan-control with `args` and waits for it: `--write-hardware`.
 pub fn run_and_wait(launch: &Launch, args: &[&str], timeout: Duration) -> Result<()> {
     let program = &launch.program;
-    let mut cmd = Command::new(program);
-    cmd.args(&launch.args).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+    let mut command = Command::new(program);
+    command.args(&launch.args).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
+        command.creation_flags(CREATE_NO_WINDOW);
     }
-    let child = cmd.spawn().map_err(|e| Error::io(format!("Could not run {program}"), e))?;
+    let child = command.spawn().map_err(|error| Error::io(format!("Could not run {program}"), error))?;
     wait_for(child, timeout)
 }
 
@@ -28,12 +28,15 @@ fn wait_for(mut child: Child, timeout: Duration) -> Result<()> {
     let output = child.stderr.take().map(read_in_background);
     let deadline = Instant::now() + timeout;
     loop {
-        match child.try_wait().map_err(|e| Error::io("Could not wait for fan-control", e))? {
+        match child.try_wait().map_err(|error| Error::io("Could not wait for fan-control", error))? {
             Some(status) if status.success() => return Ok(()),
             Some(status) => {
-                let stderr = output.map(|o| o.finish()).unwrap_or_default();
-                let last = stderr.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim().to_string();
-                return Err(Error::msg(format!("fan-control exited with {status}{}{last}", if last.is_empty() { "" } else { ": " })));
+                let stderr = output.map(BackgroundOutput::finish).unwrap_or_default();
+                let last_line = stderr.lines().map(str::trim).rfind(|line| !line.is_empty());
+                return Err(match last_line {
+                    Some(line) => Error::msg(format!("fan-control exited with {status}: {line}")),
+                    None => Error::msg(format!("fan-control exited with {status}")),
+                });
             }
             None if Instant::now() >= deadline => {
                 let _ = child.kill();
@@ -45,8 +48,8 @@ fn wait_for(mut child: Child, timeout: Duration) -> Result<()> {
     }
 }
 
-/// A program's output, read as it comes: one whose output nobody reads stops
-/// when the pipe fills, and never finishes.
+/// A program's output, read as it comes, so the program never blocks on a
+/// full pipe.
 struct BackgroundOutput {
     /// The end of the output, at most [`OUTPUT_KEPT`] bytes.
     tail: Arc<Mutex<Vec<u8>>>,
@@ -61,12 +64,12 @@ fn read_in_background(mut pipe: impl Read + Send + 'static) -> BackgroundOutput 
     let writer = tail.clone();
     std::thread::spawn(move || {
         let mut chunk = [0u8; 8192];
-        while let Ok(n) = pipe.read(&mut chunk) {
-            if n == 0 {
+        while let Ok(length) = pipe.read(&mut chunk) {
+            if length == 0 {
                 break;
             }
             let mut tail = writer.lock().unwrap();
-            tail.extend_from_slice(&chunk[..n]);
+            tail.extend_from_slice(&chunk[..length]);
             let excess = tail.len().saturating_sub(OUTPUT_KEPT);
             tail.drain(..excess);
         }
@@ -76,8 +79,8 @@ fn read_in_background(mut pipe: impl Read + Send + 'static) -> BackgroundOutput 
 }
 
 impl BackgroundOutput {
-    /// What the program printed. A helper it started may still hold the pipe
-    /// open, so this waits for the end only briefly.
+    /// What the program printed. A program it started may hold the pipe open,
+    /// so this waits for the end only briefly.
     fn finish(self) -> String {
         let _ = self.done.recv_timeout(Duration::from_secs(2));
         String::from_utf8_lossy(&self.tail.lock().unwrap()).into_owned()
@@ -91,21 +94,22 @@ mod tests {
     use super::*;
     use crate::fan_control::process::stop::wait_until_gone;
 
+    /// A harmless stand-in for fan-control: a shell running `script`, with
     /// its error output piped as `run_and_wait` pipes fan-control's.
     fn shell(script: &str) -> Child {
         #[cfg(windows)]
         let mut command = {
             // cmd parses its own command line; Rust's quoting would get in the way.
             use std::os::windows::process::CommandExt;
-            let mut c = Command::new("cmd");
-            c.arg("/C").raw_arg(script);
-            c
+            let mut command = Command::new("cmd");
+            command.arg("/C").raw_arg(script);
+            command
         };
         #[cfg(not(windows))]
         let mut command = {
-            let mut c = Command::new("sh");
-            c.arg("-c").arg(script);
-            c
+            let mut command = Command::new("sh");
+            command.arg("-c").arg(script);
+            command
         };
         command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().unwrap()
     }
@@ -143,7 +147,7 @@ mod tests {
         let error = wait_for(child, Duration::from_millis(300)).unwrap_err().to_string();
         assert!(error.contains("did not finish"), "{error}");
         assert!(started.elapsed() < Duration::from_secs(10));
-        assert!(wait_until_gone(&[pid.as_u32()], Duration::from_secs(5)), "it is stopped, not left running");
+        assert!(wait_until_gone(&[pid], Duration::from_secs(5)), "it is stopped, not left running");
     }
 
     #[test]

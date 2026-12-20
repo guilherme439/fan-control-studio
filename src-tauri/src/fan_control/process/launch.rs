@@ -54,22 +54,22 @@ fn point_config_argument_at(args: &mut [String], config: &str) {
 /// this process's rights.
 pub fn spawn_detached(launch: &Launch) -> Result<()> {
     let program = &launch.program;
-    let mut cmd = Command::new(program);
-    cmd.args(&launch.args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    let mut command = Command::new(program);
+    command.args(&launch.args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         const DETACHED_PROCESS: u32 = 0x0000_0008;
         const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-        cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+        command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
     }
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
-        cmd.process_group(0);
+        command.process_group(0);
     }
-    let mut child = cmd.spawn().map_err(|e| Error::io(format!("Could not start {program}"), e))?;
-    // Reap it when it exits, so it does not linger as a zombie while this
+    let mut child = command.spawn().map_err(|error| Error::io(format!("Could not start {program}"), error))?;
+    // Reaped when it exits, so it does not linger as a zombie while this
     // editor runs.
     std::thread::spawn(move || {
         let _ = child.wait();
@@ -99,7 +99,7 @@ mod tests {
     fn running(cmd: &[&str]) -> RunningInstance {
         RunningInstance {
             pid: 1,
-            cmd: cmd.iter().map(|s| s.to_string()).collect(),
+            cmd: cmd.iter().map(|arg| arg.to_string()).collect(),
             exe: None,
             service: None,
         }

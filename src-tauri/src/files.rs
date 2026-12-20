@@ -6,6 +6,10 @@ use std::time::UNIX_EPOCH;
 
 use crate::error::{Error, Result};
 
+pub fn read(path: &Path) -> Result<Vec<u8>> {
+    std::fs::read(path).map_err(|error| Error::io(format!("Could not read {}", path.display()), error))
+}
+
 /// The file's content, or nothing when there is no file.
 pub fn read_if_present(path: &Path) -> Result<Option<Vec<u8>>> {
     match std::fs::read(path) {

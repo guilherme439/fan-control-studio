@@ -1,15 +1,8 @@
 //! Where fan-control is installed, and where it keeps its files.
 //!
-//! fan-control finds its own folders with the `directories` crate, as
-//! `ProjectDirs::from("io.github", "wiiznokes", "fan-control")`. Asking the same
-//! crate the same question gives the same answer, so the folders here are the
-//! ones fan-control reads, on every platform:
-//!
-//! | | configuration | cache |
-//! |---|---|---|
-//! | Windows | `%APPDATA%\wiiznokes\fan-control\config` | `%LOCALAPPDATA%\wiiznokes\fan-control\cache` |
-//! | Linux | `~/.config/fan-control` | `~/.cache/fan-control` |
-//! | Flatpak | `~/.var/app/<id>/config/fan-control` | `~/.var/app/<id>/cache/fan-control` |
+//! fan-control finds its folders with the `directories` crate, as
+//! `ProjectDirs::from("io.github", "wiiznokes", "fan-control")`, and so does
+//! this module. The Flatpak keeps them under `~/.var/app/<id>/`.
 
 #[cfg(target_os = "linux")]
 use std::path::Path;
@@ -124,7 +117,7 @@ fn native(exe: PathBuf) -> Option<Installation> {
 #[cfg(target_os = "linux")]
 fn flatpak() -> Option<Installation> {
     let home = PathBuf::from(std::env::var_os("HOME")?);
-    if !flatpak_app_dirs(&home).iter().any(|d| d.is_dir()) {
+    if !flatpak_app_dirs(&home).iter().any(|dir| dir.is_dir()) {
         return None;
     }
     let base = home.join(".var/app").join(FLATPAK_ID);
@@ -257,7 +250,7 @@ mod tests {
     fn works_with_the_program_a_running_fan_control_was_started_from() {
         let instance = |exe: Option<&str>, cmd: &[&str]| RunningInstance {
             pid: 1,
-            cmd: cmd.iter().map(|a| a.to_string()).collect(),
+            cmd: cmd.iter().map(|arg| arg.to_string()).collect(),
             exe: exe.map(str::to_string),
             service: None,
         };

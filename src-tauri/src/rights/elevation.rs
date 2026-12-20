@@ -1,12 +1,7 @@
-//! Administrator rights on Windows.
+//! Administrator rights on Windows: which rights this program has, and
+//! starting a program as administrator through the permission prompt.
 //!
-//! fan-control runs as administrator (its manifest asks for the highest
-//! rights available), so starting it, asking it for the hardware list or
-//! stopping it needs them too. This editor's window runs with the user's
-//! rights; for an administrator's account it starts a helper with
-//! [`start_elevated`], through one permission prompt (see `helper`).
-//!
-//! Linux needs none of this: fan-control runs as the user there.
+//! On Linux, fan-control runs as the user, and this program has its rights.
 
 #[cfg(windows)]
 pub use windows_impl::*;
@@ -22,8 +17,7 @@ pub enum Rights {
     Limited,
 }
 
-/// Only Windows has a split between the user's rights and administrator
-/// rights that a prompt bridges; on Linux nothing here asks for root.
+/// Full: on Linux, nothing here asks for root.
 #[cfg(not(windows))]
 pub fn rights() -> Rights {
     Rights::Full
@@ -33,7 +27,7 @@ pub fn rights() -> Rights {
 /// parses it (the rules `CommandLineToArgvW` follows).
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn join_command_line(args: &[String]) -> String {
-    args.iter().map(|a| quote_argument(a)).collect::<Vec<_>>().join(" ")
+    args.iter().map(|arg| quote_argument(arg)).collect::<Vec<_>>().join(" ")
 }
 
 fn quote_argument(arg: &str) -> String {
@@ -42,8 +36,8 @@ fn quote_argument(arg: &str) -> String {
     }
     let mut quoted = String::from('"');
     let mut backslashes = 0;
-    for c in arg.chars() {
-        match c {
+    for character in arg.chars() {
+        match character {
             '\\' => backslashes += 1,
             '"' => {
                 quoted.push_str(&"\\".repeat(backslashes * 2 + 1));
@@ -52,7 +46,7 @@ fn quote_argument(arg: &str) -> String {
             }
             _ => {
                 quoted.push_str(&"\\".repeat(backslashes));
-                quoted.push(c);
+                quoted.push(character);
                 backslashes = 0;
             }
         }
@@ -165,18 +159,20 @@ mod windows_impl {
                 return Err(if code == ERROR_CANCELLED {
                     Error::ElevationCancelled
                 } else {
-                    Error::io(format!("Could not start {program} as administrator"), std::io::Error::from_raw_os_error(code as i32))
+                    let error = std::io::Error::from_raw_os_error(code as i32);
+                    Error::io(format!("Could not start {program} as administrator"), error)
                 });
             }
             if info.hProcess.is_null() {
-                return Err(Error::msg(format!("{program} was started as administrator, but Windows gave no way to follow it")));
+                let message = format!("{program} was started as administrator, but Windows gave no way to follow it");
+                return Err(Error::msg(message));
             }
             Ok(Process(info.hProcess))
         }
     }
 
-    fn wide(s: &str) -> Vec<u16> {
-        OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
+    fn wide(text: &str) -> Vec<u16> {
+        OsStr::new(text).encode_wide().chain(std::iter::once(0)).collect()
     }
 }
 

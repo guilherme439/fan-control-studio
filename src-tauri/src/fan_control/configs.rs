@@ -5,6 +5,7 @@
 //! overwrite a file that changed since it was read.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -13,7 +14,7 @@ use crate::backups;
 use crate::error::{Error, Result};
 use crate::fan_control::config::Config;
 use crate::fan_control::settings;
-use crate::files::{modified_ms, read_if_present, write_atomically};
+use crate::files::{self, modified_ms, read_if_present, write_atomically};
 
 /// Files in the configuration folder that are not configurations.
 const NOT_CONFIGS: [&str; 2] = ["settings", "hardware"];
@@ -37,30 +38,41 @@ pub struct LoadedConfig {
     pub revision: String,
 }
 
-/// The configurations fan-control would offer: every `.toml` file in the
-/// folder except its settings and hardware files. Files that do not parse
-/// are listed with the reason, where fan-control would skip them silently.
+/// How [`write`] treats a file that is already there.
+pub enum Expect<'a> {
+    /// The file must not exist: creating a configuration.
+    New,
+    /// The file must be the one read with this revision.
+    Revision(&'a str),
+    /// Replace whatever is there.
+    Any,
+}
+
+/// The configurations fan-control offers: every `.toml` file in the folder
+/// except its settings and hardware files. A file that does not parse is
+/// listed with the reason.
 pub fn list(config_dir: &Path) -> Result<Vec<ConfigEntry>> {
     let entries = match std::fs::read_dir(config_dir) {
         Ok(entries) => entries,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(Error::io(format!("Could not list {}", config_dir.display()), e)),
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(Error::io(format!("Could not list {}", config_dir.display()), error)),
     };
     let mut configs = Vec::new();
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) != Some("toml") || !path.is_file() {
+        let is_toml = path.extension().and_then(|extension| extension.to_str()) == Some("toml");
+        if !is_toml || !path.is_file() {
             continue;
         }
-        let Some(name) = path.file_stem().and_then(|s| s.to_str()) else {
+        let Some(name) = path.file_stem().and_then(|stem| stem.to_str()) else {
             continue;
         };
         if NOT_CONFIGS.contains(&name) {
             continue;
         }
         let error = match std::fs::read_to_string(&path) {
-            Ok(text) => Config::parse(&text, &format!("{name}.toml")).err().map(|e| e.to_string()),
-            Err(e) => Some(e.to_string()),
+            Ok(text) => Config::parse(&text, &format!("{name}.toml")).err().map(|error| error.to_string()),
+            Err(error) => Some(error.to_string()),
         };
         configs.push(ConfigEntry {
             name: name.to_string(),
@@ -68,29 +80,19 @@ pub fn list(config_dir: &Path) -> Result<Vec<ConfigEntry>> {
             modified: modified_ms(&path),
         });
     }
-    configs.sort_by_key(|c| c.name.to_lowercase());
+    configs.sort_by_key(|config| config.name.to_lowercase());
     Ok(configs)
 }
 
 pub fn read(config_dir: &Path, name: &str) -> Result<LoadedConfig> {
     let path = config_path(config_dir, name)?;
-    let bytes = std::fs::read(&path).map_err(|e| Error::io(format!("Could not read {}", path.display()), e))?;
+    let bytes = files::read(&path)?;
     let text = String::from_utf8_lossy(&bytes);
     Ok(LoadedConfig {
         name: name.to_string(),
         config: Config::parse(&text, &format!("{name}.toml"))?,
         revision: revision(&bytes),
     })
-}
-
-/// How [`write`] treats a file that is already there.
-pub enum Expect<'a> {
-    /// The file must not exist: creating a configuration.
-    New,
-    /// The file must still be the one read with this revision.
-    Revision(&'a str),
-    /// Replace whatever is there.
-    Any,
 }
 
 /// Saves `config` as `name`, returning the new revision.
@@ -100,7 +102,9 @@ pub fn write(config_dir: &Path, backup_dir: &Path, name: &str, config: &Config, 
     let current = read_if_present(&path)?;
     match (&expect, &current) {
         (Expect::New, Some(_)) => return Err(Error::AlreadyExists(name.to_string())),
-        (Expect::Revision(rev), Some(bytes)) if revision(bytes) != *rev => return Err(Error::Conflict(name.to_string())),
+        (Expect::Revision(read_as), Some(bytes)) if revision(bytes) != *read_as => {
+            return Err(Error::Conflict(name.to_string()));
+        }
         (Expect::Revision(_), None) => return Err(Error::Conflict(name.to_string())),
         _ => {}
     }
@@ -112,16 +116,18 @@ pub fn write(config_dir: &Path, backup_dir: &Path, name: &str, config: &Config, 
         }
         backups::keep(backup_dir, name, bytes)?;
     }
-    std::fs::create_dir_all(config_dir).map_err(|e| Error::io(format!("Could not create {}", config_dir.display()), e))?;
+    std::fs::create_dir_all(config_dir)
+        .map_err(|error| Error::io(format!("Could not create {}", config_dir.display()), error))?;
     write_atomically(&path, text.as_bytes())?;
     Ok(revision(text.as_bytes()))
 }
 
+/// Deletes a configuration, keeping a backup of it.
 pub fn delete(config_dir: &Path, backup_dir: &Path, name: &str) -> Result<()> {
     let path = config_path(config_dir, name)?;
-    let bytes = std::fs::read(&path).map_err(|e| Error::io(format!("Could not read {}", path.display()), e))?;
+    let bytes = files::read(&path)?;
     backups::keep(backup_dir, name, &bytes)?;
-    std::fs::remove_file(&path).map_err(|e| Error::io(format!("Could not delete {}", path.display()), e))
+    std::fs::remove_file(&path).map_err(|error| Error::io(format!("Could not delete {}", path.display()), error))
 }
 
 /// Renames a configuration, and fan-control's choice of it with it.
@@ -133,23 +139,23 @@ pub fn rename(config_dir: &Path, from: &str, to: &str) -> Result<()> {
     if target.exists() && !same_file {
         return Err(Error::AlreadyExists(to.to_string()));
     }
-    std::fs::rename(&source, &target).map_err(|error| Error::io(format!("Could not rename {from} to {to}"), error))?;
+    std::fs::rename(&source, &target)
+        .map_err(|error| Error::io(format!("Could not rename {from} to {to}"), error))?;
     if settings::read(config_dir)?.current_config.as_deref() == Some(from) {
         settings::set_current_config(config_dir, to)?;
     }
     Ok(())
 }
 
-/// The path of configuration `name`, if `name` can be one.
-///
-/// fan-control uses the file name as the configuration's name, so it has to
-/// be a plain file name on every platform, and not one of fan-control's own
-/// files.
-pub fn config_path(config_dir: &Path, name: &str) -> Result<PathBuf> {
+/// The path of configuration `name`, if `name` can be one: fan-control uses
+/// the file name as the configuration's name.
+fn config_path(config_dir: &Path, name: &str) -> Result<PathBuf> {
     validate_name(name)?;
     Ok(config_dir.join(format!("{name}.toml")))
 }
 
+/// Refuses a name that is not a plain file name on every platform, or that
+/// is one of fan-control's own files.
 pub fn validate_name(name: &str) -> Result<()> {
     let invalid = |why: &str| Err(Error::msg(format!("\"{name}\" cannot be a configuration name: {why}")));
     if name.trim().is_empty() {
@@ -161,21 +167,31 @@ pub fn validate_name(name: &str) -> Result<()> {
     if name.chars().count() > 100 {
         return invalid("it is longer than 100 characters");
     }
-    if let Some(c) = name.chars().find(|c| matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control()) {
-        return invalid(&format!("it contains {c:?}"));
+    if let Some(character) = name.chars().find(|&character| is_forbidden_in_file_names(character)) {
+        return invalid(&format!("it contains {character:?}"));
     }
-    if NOT_CONFIGS.iter().any(|n| n.eq_ignore_ascii_case(name)) {
+    if NOT_CONFIGS.iter().any(|own| own.eq_ignore_ascii_case(name)) {
         return invalid("fan-control uses that name for its own file");
     }
-    const RESERVED: [&str; 4] = ["con", "prn", "aux", "nul"];
-    let lower = name.to_lowercase();
-    let stem = lower.split('.').next().unwrap_or(&lower);
-    let device = RESERVED.contains(&stem)
-        || ((stem.starts_with("com") || stem.starts_with("lpt")) && stem.len() == 4 && stem.as_bytes()[3].is_ascii_digit());
-    if device {
+    if is_windows_device_name(name) {
         return invalid("Windows reserves that name");
     }
     Ok(())
+}
+
+fn is_forbidden_in_file_names(character: char) -> bool {
+    matches!(character, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || character.is_control()
+}
+
+/// CON, PRN, AUX, NUL, COM1 to COM9 and LPT1 to LPT9, with any extension.
+fn is_windows_device_name(name: &str) -> bool {
+    const RESERVED: [&str; 4] = ["con", "prn", "aux", "nul"];
+    let lower = name.to_lowercase();
+    let stem = lower.split('.').next().unwrap_or(&lower);
+    let is_numbered_port = (stem.starts_with("com") || stem.starts_with("lpt"))
+        && stem.len() == 4
+        && stem.as_bytes()[3].is_ascii_digit();
+    RESERVED.contains(&stem) || is_numbered_port
 }
 
 fn revision(bytes: &[u8]) -> String {
@@ -293,11 +309,19 @@ mod tests {
     #[test]
     fn accepts_ordinary_names_and_refuses_unsafe_ones() {
         // Near misses of Windows' reserved device names are ordinary names.
-        for ok in ["my config", "Quiet (night)", "gaming-2", "é ü 漢字", "v1.2", "console", "com10", "lpt", "nullable"] {
+        let ordinary = [
+            "my config", "Quiet (night)", "gaming-2", "é ü 漢字", "v1.2",
+            "console", "com10", "lpt", "nullable",
+        ];
+        for ok in ordinary {
             assert!(validate_name(ok).is_ok(), "{ok}");
         }
         // A reserved name stays reserved with an extension after it (NUL.old is NUL).
-        for bad in ["", "  ", "a/b", "..\\up", "x:y", "settings", "Hardware", "con", "COM1", "LPT9", "nul.old", "trailing.", " lead", "a\nb"] {
+        let unsafe_names = [
+            "", "  ", "a/b", "..\\up", "x:y", "a\nb", " lead", "trailing.",
+            "settings", "Hardware", "con", "COM1", "LPT9", "nul.old",
+        ];
+        for bad in unsafe_names {
             assert!(validate_name(bad).is_err(), "{bad:?}");
         }
     }

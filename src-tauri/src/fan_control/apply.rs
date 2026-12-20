@@ -2,22 +2,24 @@
 //!
 //! fan-control decides what to load when it starts: the configuration named
 //! in its settings, unless its cache holds a copy of one it had not saved
-//! when it last closed, which then wins. So the steps, in this order:
+//! when it last closed. So the steps, in this order:
 //!
-//! 1. Stop the running fan-control. Stopping it rather than asking it to quit
-//!    matters: on a clean exit it writes its in-memory configuration to the
-//!    cache if that differs from the file, which after an edit here it does,
-//!    and the edit would be ignored at the next start.
+//! 1. Stop the running fan-control, without asking it to quit: on a clean
+//!    exit it writes its in-memory configuration to the cache when that
+//!    differs from the file, and would load that at its next start.
 //! 2. Name the configuration in its settings.
 //! 3. Delete the cached copy.
 //! 4. Start it again, the way it was running.
+
+use std::io::ErrorKind;
+
 
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
 use crate::fan_control::install::{Installation, Launch};
 use crate::fan_control::process::{RunningInstance, ServiceUnit};
-use crate::fan_control::{process, settings};
+use crate::fan_control::{configs, process, settings};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -37,8 +39,7 @@ pub fn apply(install: &Installation, name: &str, start: bool) -> Result<ApplyOut
     apply_with(install, name, start, &mut RealProcesses)
 }
 
-/// What applying does to programs, behind a trait so the order of the steps
-/// can be tested without a real fan-control.
+/// What applying does to programs. Tests stand in for them.
 trait Processes {
     fn find_running(&mut self) -> Vec<RunningInstance>;
     fn stop(&mut self, install: &Installation, instances: &[RunningInstance]) -> Result<()>;
@@ -63,10 +64,15 @@ impl Processes for RealProcesses {
     }
 }
 
-fn apply_with(install: &Installation, name: &str, start: bool, processes: &mut impl Processes) -> Result<ApplyOutcome> {
-    crate::fan_control::configs::validate_name(name)?;
+fn apply_with(
+    install: &Installation,
+    name: &str,
+    start: bool,
+    processes: &mut impl Processes,
+) -> Result<ApplyOutcome> {
+    configs::validate_name(name)?;
     let running = processes.find_running();
-    let (services, plain): (Vec<_>, Vec<_>) = running.iter().cloned().partition(|r| r.service.is_some());
+    let (services, plain): (Vec<_>, Vec<_>) = running.iter().cloned().partition(|instance| instance.service.is_some());
 
     processes.stop(install, &plain)?;
 
@@ -74,7 +80,7 @@ fn apply_with(install: &Installation, name: &str, start: bool, processes: &mut i
     clear_cached_config(install)?;
 
     let mut started = false;
-    for unit in services.iter().filter_map(|r| r.service.as_ref()) {
+    for unit in services.iter().filter_map(|instance| instance.service.as_ref()) {
         processes.restart_service(unit)?;
         started = true;
     }
@@ -94,8 +100,11 @@ pub fn clear_cached_config(install: &Installation) -> Result<()> {
     let path = install.cached_config();
     match std::fs::remove_file(&path) {
         Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(Error::io(format!("Could not delete fan-control's cached configuration {}", path.display()), e)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        Err(error) => {
+            let context = format!("Could not delete fan-control's cached configuration {}", path.display());
+            Err(Error::io(context, error))
+        }
     }
 }
 
@@ -123,7 +132,7 @@ mod tests {
             self.running.clone()
         }
         fn stop(&mut self, install: &Installation, instances: &[RunningInstance]) -> Result<()> {
-            let pids: Vec<String> = instances.iter().map(|r| r.pid.to_string()).collect();
+            let pids: Vec<String> = instances.iter().map(|instance| instance.pid.to_string()).collect();
             self.calls.push(format!("stop [{}]", pids.join(" ")));
             if self.stop_fails {
                 return Err(Error::msg("fan-control did not stop"));
@@ -160,7 +169,7 @@ mod tests {
     fn instance(pid: u32, cmd: &[&str], service: Option<&str>) -> RunningInstance {
         RunningInstance {
             pid,
-            cmd: cmd.iter().map(|s| s.to_string()).collect(),
+            cmd: cmd.iter().map(|arg| arg.to_string()).collect(),
             exe: None,
             service: service.map(|name| ServiceUnit { name: name.into(), user: true }),
         }

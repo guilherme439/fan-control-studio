@@ -2,8 +2,7 @@
 //!
 //! `fan-control --write-hardware` writes `hardware.toml` into its
 //! configuration folder: every fan output, fan speed sensor and temperature
-//! sensor, with the name and id its configurations use. This editor never
-//! reads a sensor; this list is how it knows what there is to choose from.
+//! sensor, with the name and id its configurations use.
 
 use std::path::Path;
 
@@ -45,9 +44,9 @@ pub fn read(config_dir: &Path) -> Result<Option<HardwareList>> {
     let Some(text) = read_text_if_present(&path)? else {
         return Ok(None);
     };
-    let hardware = toml::from_str(&text).map_err(|e| Error::Parse {
+    let hardware = toml::from_str(&text).map_err(|error| Error::Parse {
         file: FILE_NAME.to_string(),
-        message: e.to_string(),
+        message: error.to_string(),
     })?;
     Ok(Some(HardwareList {
         hardware,
@@ -56,12 +55,13 @@ pub fn read(config_dir: &Path) -> Result<Option<HardwareList>> {
 }
 
 /// Has fan-control list the hardware again, through `write_hardware`
-/// (`fan-control --write-hardware`), and reads the new list. A list it did
-/// not write anew is not passed off as fresh.
+/// (`fan-control --write-hardware`), and reads the new list. Fails when
+/// fan-control did not write a new one.
 pub fn refresh_with(config_dir: &Path, write_hardware: impl FnOnce() -> Result<()>) -> Result<HardwareList> {
     let before = modified_ms(&config_dir.join(FILE_NAME));
     write_hardware()?;
-    let list = read(config_dir)?.ok_or_else(|| Error::msg("fan-control finished without writing its hardware list"))?;
+    let list = read(config_dir)?
+        .ok_or_else(|| Error::msg("fan-control finished without writing its hardware list"))?;
     if before.is_some() && list.written == before {
         return Err(Error::msg("fan-control finished without updating its hardware list"));
     }
@@ -119,7 +119,9 @@ id = "/ssd/0/temperature/0"
     fn reaches_the_interface_with_fan_controls_key_names() {
         let hardware: Hardware = toml::from_str(WRITTEN_BY_FAN_CONTROL).unwrap();
         let json = serde_json::to_string(&HardwareList { hardware, written: Some(1) }).unwrap();
-        assert!(json.contains("\"Control\":[") && json.contains("\"Temp\":[") && json.contains("\"written\":1"), "{json}");
+        for key in ["\"Control\":[", "\"Temp\":[", "\"written\":1"] {
+            assert!(json.contains(key), "{key}: {json}");
+        }
     }
 
     /// Waits past the file system's clock resolution, so a new write shows

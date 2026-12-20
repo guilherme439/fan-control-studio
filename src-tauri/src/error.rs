@@ -1,11 +1,12 @@
+use std::io;
+
 use serde::ser::SerializeStruct;
 use serde::{Deserialize, Serialize, Serializer};
 
 /// Every failure a command can report to the interface.
 ///
-/// It reaches the frontend as `{ kind, message }`: `kind` lets the interface
-/// react to particular failures (a conflict offers to reload, a cancelled
-/// permission prompt is not worth a red error), `message` is shown as is.
+/// It reaches the interface as `{ kind, message }`: the interface reacts to
+/// some kinds (a conflict offers to reload), and shows the message as is.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("{0}")]
@@ -15,7 +16,7 @@ pub enum Error {
     Io {
         context: String,
         #[source]
-        source: std::io::Error,
+        source: io::Error,
     },
 
     #[error("{file} is not a valid fan-control file: {message}")]
@@ -56,7 +57,7 @@ impl Error {
         Error::Message(message.into())
     }
 
-    pub fn io(context: impl Into<String>, source: std::io::Error) -> Self {
+    pub fn io(context: impl Into<String>, source: io::Error) -> Self {
         Error::Io {
             context: context.into(),
             source,
@@ -98,7 +99,7 @@ mod tests {
         let json = |e: Error| serde_json::to_value(e).unwrap();
         let cases = [
             (Error::msg("x"), "message"),
-            (Error::io("x", std::io::Error::other("y")), "io"),
+            (Error::io("x", io::Error::other("y")), "io"),
             (Error::Parse { file: "f".into(), message: "m".into() }, "parse"),
             (Error::Conflict("quiet".into()), "conflict"),
             (Error::AlreadyExists("quiet".into()), "alreadyExists"),
@@ -126,13 +127,14 @@ mod tests {
 
     #[test]
     fn messages_say_what_failed_and_why() {
-        let io = Error::io("Could not read quiet.toml", std::io::Error::from(std::io::ErrorKind::NotFound));
+        let io = Error::io("Could not read quiet.toml", io::Error::from(io::ErrorKind::NotFound));
         let message = serde_json::to_value(io).unwrap()["message"].as_str().unwrap().to_string();
         assert!(message.starts_with("Could not read quiet.toml: "), "{message}");
         assert!(message.len() > "Could not read quiet.toml: ".len(), "the system's reason follows: {message}");
 
         let parse = Error::Parse { file: "quiet.toml".into(), message: "expected `=`".into() };
         assert_eq!(parse.to_string(), "quiet.toml is not a valid fan-control file: expected `=`");
-        assert_eq!(Error::Conflict("quiet".into()).to_string(), "\"quiet\" was changed by another program since it was opened");
+        let conflict = Error::Conflict("quiet".into()).to_string();
+        assert_eq!(conflict, "\"quiet\" was changed by another program since it was opened");
     }
 }

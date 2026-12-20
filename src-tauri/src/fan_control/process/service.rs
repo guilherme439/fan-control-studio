@@ -2,10 +2,12 @@ use std::process::Command;
 
 use crate::error::{Error, Result};
 
+/// A systemd service. A fan-control a service runs is restarted through
+/// systemd, which would otherwise start a second copy.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ServiceUnit {
     pub name: String,
-    /// A user service (`systemctl --user`) rather than a system one.
+    /// A user service (`systemctl --user`), not a system one.
     pub user: bool,
 }
 
@@ -18,7 +20,7 @@ pub fn restart_service(unit: &ServiceUnit) -> Result<()> {
         // A system service needs root; pkexec asks for it graphically.
         Command::new("pkexec").args(["systemctl", "restart", &unit.name]).status()
     }
-    .map_err(|e| Error::io(format!("Could not restart {}", unit.name), e))?;
+    .map_err(|error| Error::io(format!("Could not restart {}", unit.name), error))?;
     if status.success() {
         Ok(())
     } else {
@@ -38,21 +40,26 @@ pub(super) fn service_of(_pid: u32) -> Option<ServiceUnit> {
 }
 
 /// The service a process runs in, from its `/proc/<pid>/cgroup`.
-///
-/// Desktop launchers put apps in units too (`app-…scope`, or `app-…@….service`
-/// on KDE), and `systemd-run` makes `run-…` ones; those are not services to
-/// restart.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn parse_cgroup(cgroup: &str) -> Option<ServiceUnit> {
-    let path = cgroup.lines().find_map(|l| l.strip_prefix("0::"))?;
+    let path = cgroup.lines().find_map(|line| line.strip_prefix("0::"))?;
     let unit = path.rsplit('/').next()?;
-    if !unit.ends_with(".service") || unit.starts_with("app-") || unit.starts_with("run-") || unit.starts_with("user@") {
+    if !is_service_to_restart(unit) {
         return None;
     }
     Some(ServiceUnit {
         name: unit.to_string(),
         user: path.contains("/user@"),
     })
+}
+
+/// Desktop launchers put apps in units too (`app-…scope`, or `app-…@….service`
+/// on KDE), `systemd-run` makes `run-…` ones, and `user@….service` is the
+/// user's own systemd: none of them is a service to restart.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn is_service_to_restart(unit: &str) -> bool {
+    let made_for_something_else = ["app-", "run-", "user@"].iter().any(|prefix| unit.starts_with(prefix));
+    unit.ends_with(".service") && !made_for_something_else
 }
 
 #[cfg(test)]

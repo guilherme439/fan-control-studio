@@ -1,18 +1,17 @@
 //! fan-control's configuration file, as fan-control 26.01 reads and writes it.
 //!
 //! The types mirror fan-control's own (`data/src/config/*.rs` upstream) key for
-//! key, so a file this editor saves is one fan-control loads unchanged. Two
-//! deliberate differences:
+//! key, so a file this editor saves is one fan-control loads unchanged, with
+//! two differences:
 //!
-//! - Numbers are `i64` rather than fan-control's `u8`/`u16`, so a file with an
-//!   out-of-range value still opens here and can be fixed. [`Config::check`]
-//!   refuses to save such a value, since fan-control would reject the file.
+//! - Numbers are `i64`, where fan-control's are `u8` or `u16`, so a file with
+//!   an out-of-range value opens here and can be fixed. [`Config::check`]
+//!   refuses to save such a value.
 //! - Every table keeps the keys it does not know in `extra`, and writes them
-//!   back. A newer fan-control that adds a setting does not lose it to an edit
-//!   made here.
+//!   back unchanged.
 //!
-//! The same types carry the configuration to the interface as JSON, so the
-//! interface sees fan-control's own key names (`Control`, `minTemp`, ...).
+//! The same types carry the configuration to the interface as JSON, with
+//! fan-control's own key names (`Control`, `minTemp`, ...).
 
 use std::collections::BTreeMap;
 
@@ -163,51 +162,61 @@ pub struct Target {
 
 impl Config {
     pub fn parse(text: &str, file: &str) -> Result<Config> {
-        toml::from_str(text).map_err(|e| Error::Parse {
+        toml::from_str(text).map_err(|error| Error::Parse {
             file: file.to_string(),
-            message: e.to_string(),
+            message: error.to_string(),
         })
     }
 
     /// The file as fan-control would write it.
     pub fn to_toml(&self) -> Result<String> {
-        let text = toml::to_string_pretty(self).map_err(|e| Error::msg(format!("Could not write the configuration: {e}")))?;
+        let text = toml::to_string_pretty(self)
+            .map_err(|error| Error::msg(format!("Could not write the configuration: {error}")))?;
         Ok(space_items(&text))
     }
 
-    /// Refuses the values that would make fan-control reject the whole file.
-    ///
-    /// fan-control stores these numbers as `u8` (temperatures and speeds) and
-    /// `u16` (a fixed speed); a value outside that range fails to load, and
-    /// fan-control then silently starts with no configuration at all. Values
-    /// that fan-control loads but adjusts (a speed above 100, say) are the
-    /// interface's to warn about: they do not stop the file from loading.
+    /// Refuses the values that make fan-control reject the whole file, and
+    /// start with no configuration: numbers outside its `u8` (temperatures
+    /// and speeds) and `u16` (a fixed speed). Values it loads but adjusts, such
+    /// as a speed above 100, pass.
     pub fn check(&self) -> Result<()> {
         let mut problems = Vec::new();
-        let mut byte = |what: String, value: i64| {
+        let mut check_byte = |what: String, value: i64| {
             if !(0..=255).contains(&value) {
                 problems.push(format!("{what} is {value}, outside 0 to 255"));
             }
         };
-        for g in &self.graphs {
-            for c in &g.coords {
-                byte(format!("A point of \"{}\" has a temperature that", g.name), c.temp);
-                byte(format!("A point of \"{}\" has a speed that", g.name), c.percent);
+        for graph in &self.graphs {
+            for point in &graph.coords {
+                check_byte(format!("A point of \"{}\" has a temperature that", graph.name), point.temp);
+                check_byte(format!("A point of \"{}\" has a speed that", graph.name), point.percent);
             }
         }
-        for l in &self.linears {
-            for (field, v) in [("minTemp", l.min_temp), ("minSpeed", l.min_speed), ("maxTemp", l.max_temp), ("maxSpeed", l.max_speed)] {
-                byte(format!("{} of \"{}\"", field, l.name), v);
+        for linear in &self.linears {
+            let fields = [
+                ("minTemp", linear.min_temp),
+                ("minSpeed", linear.min_speed),
+                ("maxTemp", linear.max_temp),
+                ("maxSpeed", linear.max_speed),
+            ];
+            for (field, value) in fields {
+                check_byte(format!("{field} of \"{}\"", linear.name), value);
             }
         }
-        for t in &self.targets {
-            for (field, v) in [("idleTemp", t.idle_temp), ("idleSpeed", t.idle_speed), ("loadTemp", t.load_temp), ("loadSpeed", t.load_speed)] {
-                byte(format!("{} of \"{}\"", field, t.name), v);
+        for target in &self.targets {
+            let fields = [
+                ("idleTemp", target.idle_temp),
+                ("idleSpeed", target.idle_speed),
+                ("loadTemp", target.load_temp),
+                ("loadSpeed", target.load_speed),
+            ];
+            for (field, value) in fields {
+                check_byte(format!("{field} of \"{}\"", target.name), value);
             }
         }
-        for f in &self.flats {
-            if !(0..=65535).contains(&f.value) {
-                problems.push(format!("The speed of \"{}\" is {}, outside 0 to 65535", f.name, f.value));
+        for flat in &self.flats {
+            if !(0..=65535).contains(&flat.value) {
+                problems.push(format!("The speed of \"{}\" is {}, outside 0 to 65535", flat.name, flat.value));
             }
         }
         if problems.is_empty() {
@@ -223,8 +232,7 @@ impl Config {
 
 /// Lays the file out as fan-control's own example files are: a blank line
 /// before each item, and a graph's points on one line,
-/// coord = [{ temp = 30, percent = 20 }, ...], rather than a
-/// [[Graph.coord]] block per point.
+/// `coord = [{ temp = 30, percent = 20 }, ...]`.
 fn space_items(text: &str) -> String {
     let Ok(mut doc) = text.parse::<toml_edit::DocumentMut>() else {
         return text.to_string();
@@ -468,10 +476,8 @@ name = "x"
         let written = Config::parse(EVERY_TYPE, "x").unwrap().to_toml().unwrap();
         assert!(written.starts_with("[[Control]]\n"), "{written}");
         assert!(written.contains("active = true\n\n[[Control]]\n"), "{written}");
-        assert!(
-            written.contains("coord = [{ temp = 30, percent = 20 }, { temp = 60, percent = 50 }, { temp = 80, percent = 100 }]\n"),
-            "a graph's points on one line: {written}"
-        );
+        let points = "coord = [{ temp = 30, percent = 20 }, { temp = 60, percent = 50 }, { temp = 80, percent = 100 }]\n";
+        assert!(written.contains(points), "a graph's points on one line: {written}");
         assert!(!written.contains("[[Graph.coord]]"), "{written}");
         assert!(written.contains("value = 70\n\n[[Linear]]\n"), "{written}");
         assert!(!written.contains("\n\n\n"), "{written}");

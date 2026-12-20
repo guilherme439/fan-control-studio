@@ -2,7 +2,6 @@ use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
 use super::service::{ServiceUnit, service_of};
 
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct RunningInstance {
     pub pid: u32,
@@ -11,8 +10,7 @@ pub struct RunningInstance {
     pub cmd: Vec<String>,
     /// The program file, when the system lets this editor read it.
     pub exe: Option<String>,
-    /// The systemd service running it, if one does: restarted through
-    /// systemd rather than by hand, or systemd would start a second copy.
+    /// The systemd service running it, if one does.
     pub service: Option<ServiceUnit>,
 }
 
@@ -32,19 +30,19 @@ pub fn find_running() -> Vec<RunningInstance> {
     let mut found: Vec<RunningInstance> = system
         .processes()
         .values()
-        .filter(|p| p.thread_kind().is_none())
-        .filter(|p| is_fan_control(&p.name().to_string_lossy()))
-        .map(|p| {
-            let pid = p.pid().as_u32();
+        .filter(|process| process.thread_kind().is_none())
+        .filter(|process| is_fan_control(&process.name().to_string_lossy()))
+        .map(|process| {
+            let pid = process.pid().as_u32();
             RunningInstance {
                 pid,
-                cmd: p.cmd().iter().map(|a| a.to_string_lossy().into_owned()).collect(),
-                exe: p.exe().map(|e| e.to_string_lossy().into_owned()),
+                cmd: process.cmd().iter().map(|arg| arg.to_string_lossy().into_owned()).collect(),
+                exe: process.exe().map(|exe| exe.to_string_lossy().into_owned()),
                 service: service_of(pid),
             }
         })
         .collect();
-    found.sort_by_key(|r| r.pid);
+    found.sort_by_key(|instance| instance.pid);
     found
 }
 

@@ -1,9 +1,5 @@
-//! The work that needs administrator rights on Windows: everything that
-//! starts or stops fan-control, which runs as administrator there.
-//!
-//! It is described as [`Request`]s, so the same work can run in this process
-//! when the process has the rights it needs, or be handed to the
-//! administrator helper (`helper`) that has them.
+//! The work that needs fan-control's rights, as [`Request`]s: performed in
+//! this process, or sent to the administrator helper.
 
 use std::time::Duration;
 
@@ -67,8 +63,7 @@ impl Response {
 /// How long fan-control gets to list the hardware.
 const WRITE_HARDWARE_TIMEOUT: Duration = Duration::from_secs(90);
 
-/// What performing a request does to programs, behind a trait so the
-/// dispatch can be tested without a real fan-control.
+/// What performing a request does to programs. Tests stand in for them.
 pub trait Operations {
     fn apply(&self, install: &Installation, config: &str, start: bool) -> Result<ApplyOutcome>;
     fn start(&self, install: &Installation) -> Result<()>;
@@ -94,13 +89,18 @@ impl Operations for System {
 
 /// Performs `request` on the fan-control `find` finds. The result is JSON, as
 /// it would come back from another process.
-pub fn perform(request: &Request, find: impl Fn() -> Option<Installation>, operations: &impl Operations) -> Result<Value> {
+pub fn perform(
+    request: &Request,
+    find: impl Fn() -> Option<Installation>,
+    operations: &impl Operations,
+) -> Result<Value> {
     let installation = || find().ok_or(Error::FanControlNotFound);
     match request {
         Request::Ping => Ok(Value::Null),
         Request::Apply { config, start } => {
             let outcome = operations.apply(&installation()?, config, *start)?;
-            serde_json::to_value(outcome).map_err(|e| Error::msg(format!("Could not encode the result: {e}")))
+            serde_json::to_value(outcome)
+                .map_err(|error| Error::msg(format!("Could not encode the result: {error}")))
         }
         Request::Start => operations.start(&installation()?).map(|()| Value::Null),
         Request::WriteHardware => operations.write_hardware(&installation()?).map(|()| Value::Null),

@@ -1,14 +1,6 @@
-//! The administrator helper, on Windows.
-//!
-//! fan-control runs as administrator on Windows, so starting it, stopping
-//! it and asking it for the hardware list need administrator rights. Running
-//! this whole editor as administrator would get them, but Windows keeps an
-//! administrator's window apart from the user's other programs: keys typed
-//! into it are hidden from them (Print Screen does not reach the Snipping
-//! Tool) and files cannot be dragged into it from Explorer. So the window runs
-//! with the user's rights, and starts a copy of this program as
-//! administrator, through one permission prompt, to do just those three
-//! things: the helper.
+//! The administrator helper, on Windows: a copy of this program started as
+//! administrator, through one permission prompt, that performs [`Request`]s
+//! for the window, which runs with the user's rights.
 //!
 //! The two talk over a named pipe, one JSON request per line and one answer
 //! per line ([`Request`], [`Response`]). The window creates the pipe and
@@ -20,8 +12,8 @@
 //! - The window accepts the connection only from the process it started.
 //! - The helper serves only the process that started it, and connects so that
 //!   the window can tell who it is but cannot act with its rights.
-//! - A request names an installation. What runs is worked out by the helper
-//!   from what it finds itself; it never runs a command it was sent.
+//! - The helper finds fan-control itself, and never runs a command it was
+//!   sent.
 //!
 //! The helper ends when the window closes the pipe or exits.
 
@@ -36,13 +28,21 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::Value;
-use windows_sys::Win32::Foundation::{CloseHandle, ERROR_PIPE_CONNECTED, GetLastError, HANDLE, INVALID_HANDLE_VALUE, LocalFree};
-use windows_sys::Win32::Security::Authorization::{ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1};
-use windows_sys::Win32::Security::{GetTokenInformation, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER, TokenUser};
-use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX, SECURITY_IDENTIFICATION};
+use windows_sys::Win32::Foundation::{
+    CloseHandle, ERROR_PIPE_CONNECTED, GetLastError, HANDLE, INVALID_HANDLE_VALUE, LocalFree,
+};
+use windows_sys::Win32::Security::Authorization::{
+    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+};
+use windows_sys::Win32::Security::{
+    GetTokenInformation, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER, TokenUser,
+};
+use windows_sys::Win32::Storage::FileSystem::{
+    FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX, SECURITY_IDENTIFICATION,
+};
 use windows_sys::Win32::System::Pipes::{
-    ConnectNamedPipe, CreateNamedPipeW, GetNamedPipeClientProcessId, GetNamedPipeServerProcessId, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
-    PIPE_TYPE_BYTE, PIPE_WAIT,
+    ConnectNamedPipe, CreateNamedPipeW, GetNamedPipeClientProcessId, GetNamedPipeServerProcessId,
+    PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
 };
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
@@ -91,10 +91,11 @@ pub fn serve(pipe: &str, window: u32, perform: impl Fn(&Request) -> Result<Value
         // The window may learn who connected, but not act as them.
         .security_qos_flags(SECURITY_IDENTIFICATION)
         .open(pipe)
-        .map_err(|e| Error::io("Could not reach Fan Control Studio", e))?;
+        .map_err(|error| Error::io("Could not reach Fan Control Studio", error))?;
     let owner = pipe_process(&file, Side::Server)?;
     if owner != window {
-        return Err(Error::msg(format!("The pipe belongs to process {owner}, not to Fan Control Studio ({window})")));
+        let message = format!("The pipe belongs to process {owner}, not to Fan Control Studio ({window})");
+        return Err(Error::msg(message));
     }
 
     let mut pipe = BufReader::new(file);
@@ -105,27 +106,31 @@ pub fn serve(pipe: &str, window: u32, perform: impl Fn(&Request) -> Result<Value
             Ok(0) => return Ok(()),
             Ok(_) => {}
             // The window closed it, or exited.
-            Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => return Ok(()),
-            Err(e) => return Err(Error::io("Could not read from Fan Control Studio", e)),
+            Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => return Ok(()),
+            Err(error) => return Err(Error::io("Could not read from Fan Control Studio", error)),
         }
         let result = serde_json::from_str::<Request>(&line)
-            .map_err(|e| Error::msg(format!("The administrator helper did not understand the request: {e}")))
+            .map_err(|error| Error::msg(format!("The administrator helper did not understand the request: {error}")))
             .and_then(|request| perform(&request));
-        let mut answer = serde_json::to_string(&Response::from_result(result)).map_err(|e| Error::msg(format!("Could not encode an answer: {e}")))?;
+        let mut answer = serde_json::to_string(&Response::from_result(result))
+            .map_err(|error| Error::msg(format!("Could not encode an answer: {error}")))?;
         answer.push('\n');
         let writer = pipe.get_mut();
         writer
             .write_all(answer.as_bytes())
             .and_then(|()| writer.flush())
-            .map_err(|e| Error::io("Could not answer Fan Control Studio", e))?;
+            .map_err(|error| Error::io("Could not answer Fan Control Studio", error))?;
     }
 }
 
 /// Whether `name` is a pipe this program creates: anything else, the helper
 /// does not connect to.
 fn is_helper_pipe(name: &str) -> bool {
-    name.strip_prefix(PIPE_PREFIX)
-        .is_some_and(|rest| !rest.is_empty() && rest.len() <= 64 && rest.chars().all(|c| c.is_ascii_hexdigit() || c == '-'))
+    let Some(rest) = name.strip_prefix(PIPE_PREFIX) else {
+        return false;
+    };
+    let is_id_character = |character: char| character.is_ascii_hexdigit() || character == '-';
+    !rest.is_empty() && rest.len() <= 64 && rest.chars().all(is_id_character)
 }
 
 // The window's side.
@@ -144,7 +149,8 @@ pub struct Helper {
 impl Default for Helper {
     fn default() -> Self {
         Helper::with_starter(|args, owner| {
-            let program = std::env::current_exe().map_err(|e| Error::io("Could not find Fan Control Studio's program file", e))?;
+            let program = std::env::current_exe()
+                .map_err(|error| Error::io("Could not find Fan Control Studio's program file", error))?;
             elevation::start_elevated(&program.to_string_lossy(), args, owner)
         })
     }
@@ -179,11 +185,11 @@ impl Helper {
         if connection.is_none() {
             *connection = Some(Connection::open(&self.start, owner)?);
         }
-        match connection.as_mut().map(|c| c.request(request)) {
+        match connection.as_mut().map(|connected| connected.request(request)) {
             Some(Ok(response)) => response.into_result(),
-            Some(Err(e)) => {
+            Some(Err(error)) => {
                 *connection = None;
-                Err(Error::msg(format!("The administrator helper stopped answering ({e}). Try again.")))
+                Err(Error::msg(format!("The administrator helper stopped answering ({error}). Try again.")))
             }
             None => unreachable!("connected just above"),
         }
@@ -227,16 +233,17 @@ impl Connection {
 fn new_pipe_name() -> String {
     use std::hash::{BuildHasher, RandomState};
     let pid = std::process::id();
-    let a = RandomState::new().hash_one((pid, std::time::SystemTime::now()));
-    let b = RandomState::new().hash_one(a);
-    format!("{PIPE_PREFIX}{pid}-{a:016x}{b:016x}")
+    let first = RandomState::new().hash_one((pid, std::time::SystemTime::now()));
+    let second = RandomState::new().hash_one(first);
+    format!("{PIPE_PREFIX}{pid}-{first:016x}{second:016x}")
 }
 
 /// Creates the pipe: one connection, only from this user, only from this
 /// computer, and only if no other program made one with the name first.
 fn create_pipe(name: &str) -> Result<OwnedHandle> {
-    let failed = |e| Error::io("Could not open a channel for the administrator helper", e);
-    let descriptor = SecurityDescriptor::from_sddl(&format!("D:P(A;;GA;;;{})", current_user_sid().map_err(failed)?)).map_err(failed)?;
+    let failed = |error| Error::io("Could not open a channel for the administrator helper", error);
+    let user = current_user_sid().map_err(failed)?;
+    let descriptor = SecurityDescriptor::from_sddl(&format!("D:P(A;;GA;;;{user})")).map_err(failed)?;
     let attributes = SECURITY_ATTRIBUTES {
         nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
         lpSecurityDescriptor: descriptor.0,
@@ -276,7 +283,10 @@ fn accept(server: OwnedHandle, name: &str, helper: Arc<Process>, timeout: Durati
             }
         });
     }
-    let ok = unsafe { ConnectNamedPipe(server.as_raw_handle() as HANDLE, std::ptr::null_mut()) != 0 || GetLastError() == ERROR_PIPE_CONNECTED };
+    let ok = unsafe {
+        ConnectNamedPipe(server.as_raw_handle() as HANDLE, std::ptr::null_mut()) != 0
+            || GetLastError() == ERROR_PIPE_CONNECTED
+    };
     let error = std::io::Error::last_os_error();
     connected.store(true, Ordering::SeqCst);
     if !ok {
@@ -305,7 +315,8 @@ fn pipe_process(pipe: &File, side: Side) -> Result<u32> {
         }
     };
     if ok == 0 {
-        return Err(Error::io("Could not tell which program is at the other end of the channel", std::io::Error::last_os_error()));
+        let error = std::io::Error::last_os_error();
+        return Err(Error::io("Could not tell which program is at the other end of the channel", error));
     }
     Ok(pid)
 }
@@ -346,7 +357,14 @@ impl SecurityDescriptor {
     fn from_sddl(sddl: &str) -> std::io::Result<Self> {
         let text = wide(sddl);
         let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
-        let ok = unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(text.as_ptr(), SDDL_REVISION_1, &mut descriptor, std::ptr::null_mut()) };
+        let ok = unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                text.as_ptr(),
+                SDDL_REVISION_1,
+                &mut descriptor,
+                std::ptr::null_mut(),
+            )
+        };
         if ok == 0 {
             return Err(std::io::Error::last_os_error());
         }
@@ -362,8 +380,8 @@ impl Drop for SecurityDescriptor {
     }
 }
 
-fn wide(s: &str) -> Vec<u16> {
-    OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
+fn wide(text: &str) -> Vec<u16> {
+    OsStr::new(text).encode_wide().chain(std::iter::once(0)).collect()
 }
 
 #[cfg(test)]
@@ -392,14 +410,19 @@ mod tests {
 
     /// The window's end of a fresh pipe, with `serve` running against it in
     /// this same process, as the helper would.
-    fn served_pipe(perform: impl Fn(&Request) -> Result<Value> + Send + 'static) -> (Connection, std::thread::JoinHandle<Result<()>>) {
+    fn served_pipe(
+        perform: impl Fn(&Request) -> Result<Value> + Send + 'static,
+    ) -> (Connection, std::thread::JoinHandle<Result<()>>) {
         let name = new_pipe_name();
         let server = create_pipe(&name).unwrap();
         let helper = {
             let name = name.clone();
             std::thread::spawn(move || serve(&name, std::process::id(), perform))
         };
-        let ok = unsafe { ConnectNamedPipe(server.as_raw_handle() as HANDLE, std::ptr::null_mut()) != 0 || GetLastError() == ERROR_PIPE_CONNECTED };
+        let ok = unsafe {
+            ConnectNamedPipe(server.as_raw_handle() as HANDLE, std::ptr::null_mut()) != 0
+                || GetLastError() == ERROR_PIPE_CONNECTED
+        };
         assert!(ok);
         let file = File::from(server);
         assert_eq!(pipe_process(&file, Side::Client).unwrap(), std::process::id());

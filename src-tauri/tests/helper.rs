@@ -21,7 +21,10 @@ const PROGRAM: &str = env!("CARGO_BIN_EXE_fan-control-studio");
 /// helper it starts go into `started`.
 fn plain_helper(started: Arc<Mutex<Vec<u32>>>) -> Helper {
     Helper::with_starter(move |args, _owner| {
-        let child = Command::new(PROGRAM).args(args).spawn().map_err(|e| Error::io("Could not start the helper", e))?;
+        let child = Command::new(PROGRAM)
+            .args(args)
+            .spawn()
+            .map_err(|error| Error::io("Could not start the helper", error))?;
         started.lock().unwrap().push(child.id());
         Ok(unsafe { Process::from_raw(child.into_raw_handle() as _) })
     })
