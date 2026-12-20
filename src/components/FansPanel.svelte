@@ -73,38 +73,71 @@
     return `${shortName(output)} · ${deviceOf(output)}`
   }
 
-  let list = $state<HTMLUListElement>()
-  /** The fan being dragged to another place, by its place in the list. */
-  let moving = $state<number | null>(null)
+  /** The space between two cards, as the list's CSS sets it. */
+  const CARD_GAP = 8
 
-  function startMove(e: PointerEvent, index: number) {
-    if (e.button !== 0) return
-    e.preventDefault()
-    ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
-    moving = index
-    studio.beginGesture()
+  /** A fan card being dragged to another place in the list. */
+  interface Drag {
+    from: number
+    /** Where it lands if dropped now. */
+    to: number
+    startY: number
+    /** How far the card has followed the pointer. */
+    offset: number
+    /** Each card's place when the drag began, from the top of the list. */
+    slots: { top: number; height: number }[]
   }
 
-  /** Puts the dragged fan after every other fan whose middle is above the pointer. */
+  let list = $state<HTMLUListElement>()
+  let drag = $state<Drag | null>(null)
+
+  function startMove(e: PointerEvent, index: number) {
+    if (e.button !== 0 || !list) return
+    e.preventDefault()
+    ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+    const listTop = list.getBoundingClientRect().top
+    const cards = [...list.querySelectorAll<HTMLElement>(':scope > .fan')]
+    const slots = cards.map((card) => {
+      const box = card.getBoundingClientRect()
+      return { top: box.top - listTop, height: box.height }
+    })
+    drag = { from: index, to: index, startY: e.clientY, offset: 0, slots }
+  }
+
+  /** Lands the card after every other card whose middle is above the dragged card's middle. */
   function followPointer(e: PointerEvent) {
-    if (moving === null || !list || !studio.config) return
-    const cards = [...list.children] as HTMLElement[]
-    const to = cards.filter((card, i) => i !== moving && e.clientY > middleOf(card)).length
-    if (to === moving) return
-    moveControl(studio.config, moving, to)
-    moving = to
+    if (!drag) return
+    const { from, slots } = drag
+    const offset = e.clientY - drag.startY
+    const middle = slots[from].top + slots[from].height / 2 + offset
+    drag.offset = offset
+    drag.to = slots.filter((slot, i) => i !== from && slot.top + slot.height / 2 < middle).length
   }
 
   function endMove() {
-    if (moving === null) return
-    moving = null
-    studio.endGesture()
+    if (!drag) return
+    const { from, to } = drag
+    drag = null
+    if (to !== from) studio.edit((c) => moveControl(c, from, to))
   }
 
-  function middleOf(card: HTMLElement): number {
-    const box = card.getBoundingClientRect()
-    return box.top + box.height / 2
+  /** How far a card is pushed aside to open the dragged card's landing place. */
+  function shiftOf(index: number): number {
+    if (!drag || index === drag.from) return 0
+    const { from, to, slots } = drag
+    const room = slots[from].height + CARD_GAP
+    if (from < to && index > from && index <= to) return -room
+    if (to < from && index >= to && index < from) return room
+    return 0
   }
+
+  /** Where the dragged card lands, outlined while it is dragged. */
+  const landing = $derived.by(() => {
+    if (!drag) return null
+    const { from, to, slots } = drag
+    const top = to > from ? slots[to].top + slots[to].height - slots[from].height : slots[to].top
+    return { top, height: slots[from].height }
+  })
 
   /** The arrow keys move a fan one place up or down. */
   async function moveByKey(e: KeyboardEvent, index: number) {
@@ -141,24 +174,34 @@
     </p>
   {/if}
 
-  <ul bind:this={list}>
+  <ul class="fans" class:dragging={drag !== null} bind:this={list}>
+    {#if landing}
+      <li class="landing" aria-hidden="true" style:top="{landing.top}px" style:height="{landing.height}px"></li>
+    {/if}
     {#each config.Control as control, index (index)}
       {@const color = control.input ? curveColors.colorOf(control.input) : undefined}
       {@const issues = issuesFor(studio.issues, 'Control', index)}
-      <li class="fan" class:off={!control.active} class:moving={moving === index} {@attach revealAs('fan', control.name)}>
+      {@const lifted = drag?.from === index}
+      <li
+        class="fan"
+        class:off={!control.active}
+        class:lifted
+        style:transform={drag ? `translateY(${lifted ? drag.offset : shiftOf(index)}px)` : undefined}
+        {@attach revealAs('fan', control.name)}
+      >
+        <button
+          class="grip"
+          aria-label="Move {control.name}"
+          title="Drag to reorder"
+          onpointerdown={(e) => startMove(e, index)}
+          onpointermove={followPointer}
+          onpointerup={endMove}
+          onpointercancel={endMove}
+          onkeydown={(e) => moveByKey(e, index)}
+        >
+          <Icon name="grip" size={14} stroke={2.6} />
+        </button>
         <div class="top">
-          <button
-            class="grip"
-            aria-label="Move {control.name}"
-            title="Drag to reorder"
-            onpointerdown={(e) => startMove(e, index)}
-            onpointermove={followPointer}
-            onpointerup={endMove}
-            onpointercancel={endMove}
-            onkeydown={(e) => moveByKey(e, index)}
-          >
-            <Icon name="grip" size={14} stroke={2.6} />
-          </button>
           {#if color && control.input}
             <ColorDot curve={control.input} {color} />
           {:else}
@@ -257,35 +300,54 @@
     border-radius: var(--radius);
     background: var(--surface);
   }
-  .fan.moving {
+  .fans {
+    position: relative;
+  }
+  /* While a card is dragged, the others slide aside to open its landing place. */
+  .fans.dragging .fan:not(.lifted) {
+    transition: transform 150ms ease-out;
+  }
+  .fan.lifted {
+    z-index: 2;
     border-color: var(--accent);
     box-shadow: var(--shadow);
   }
-  /* The handle sits in the card's left margin, seen when the card is hovered. */
+  .landing {
+    position: absolute;
+    left: 0;
+    right: 0;
+    border: 1.5px dashed var(--accent);
+    border-radius: var(--radius);
+    background: var(--accent-soft);
+  }
+  /* The handle runs down the card's left margin, seen when the card is hovered. */
   .grip {
     position: absolute;
-    top: 10px;
-    left: 2px;
+    top: 0;
+    bottom: 0;
+    left: 0;
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 14px;
-    height: 28px;
+    width: 18px;
     padding: 0;
     border: none;
-    border-radius: 4px;
+    border-radius: var(--radius) 0 0 var(--radius);
     background: transparent;
     color: var(--muted);
     cursor: grab;
     opacity: 0;
     touch-action: none;
   }
+  .grip:hover {
+    background: var(--surface-2);
+  }
   .fan:hover .grip,
-  .fan.moving .grip,
+  .fan.lifted .grip,
   .grip:focus-visible {
     opacity: 1;
   }
-  .fan.moving .grip {
+  .fan.lifted .grip {
     cursor: grabbing;
   }
   .fan.off .top :global(.name) {
