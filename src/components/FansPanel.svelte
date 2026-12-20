@@ -189,18 +189,6 @@
         style:transform={drag ? `translateY(${lifted ? drag.offset : shiftOf(index)}px)` : undefined}
         {@attach revealAs('fan', control.name)}
       >
-        <button
-          class="grip"
-          aria-label="Move {control.name}"
-          title="Drag to reorder"
-          onpointerdown={(e) => startMove(e, index)}
-          onpointermove={followPointer}
-          onpointerup={endMove}
-          onpointercancel={endMove}
-          onkeydown={(e) => moveByKey(e, index)}
-        >
-          <Icon name="grip" size={14} stroke={2.6} />
-        </button>
         <div class="top">
           {#if color && control.input}
             <ColorDot curve={control.input} {color} />
@@ -219,36 +207,50 @@
             items={[{ label: 'Remove', icon: 'trash', danger: true, onclick: () => remove(index) }]}
           />
         </div>
-        <label class="line">
-          <span class="label">Curve</span>
-          <select class="field" value={control.input ?? ''} onchange={(e) => setInput(index, e.currentTarget.value)}>
-            <option value="">None (left alone)</option>
-            {#if control.input && !curves.some((b) => b.item.name === control.input)}
-              <option value={control.input}>{control.input} (missing)</option>
-            {/if}
-            {#each curves as b (b.item.name)}
-              <option value={b.item.name}>{b.item.name} · {BEHAVIOR_LABELS[b.ref.kind as keyof typeof BEHAVIOR_LABELS]}</option>
-            {/each}
-            <option value={NEW_CURVE}>{curves.length ? '+ New curve…' : '+ New curve for this fan'}</option>
-          </select>
-        </label>
-        <label class="line">
-          <span class="label">Output</span>
-          <select class="field output" value={control.id ?? ''} title={outputLabel(control)} onchange={(e) => setOutput(index, e.currentTarget.value)}>
-            {#if !control.id}<option value="">None</option>{/if}
-            {#if control.id && !outputs.some((o) => o.id === control.id)}
-              <option value={control.id}>{studio.hardware ? `Not on this computer (${control.id})` : control.id}</option>
-            {/if}
-            {#each groupByDevice(outputs) as group (group.label)}
-              <optgroup label={group.label}>
-                {#each group.items as o (o.id)}
-                  {@const user = config.Control.find((c, i) => i !== index && c.id === o.id)}
-                  <option value={o.id}>{shortName(o)}{user ? `  (also ${user.name})` : ''}</option>
-                {/each}
-              </optgroup>
-            {/each}
-          </select>
-        </label>
+        <div class="rows">
+          <button
+            class="grip"
+            aria-label="Move {control.name}"
+            title="Drag to reorder"
+            onpointerdown={(e) => startMove(e, index)}
+            onpointermove={followPointer}
+            onpointerup={endMove}
+            onpointercancel={endMove}
+            onkeydown={(e) => moveByKey(e, index)}
+          >
+            <Icon name="grip" size={18} />
+          </button>
+          <label class="line">
+            <span class="label">Curve</span>
+            <select class="field" value={control.input ?? ''} onchange={(e) => setInput(index, e.currentTarget.value)}>
+              <option value="">None (left alone)</option>
+              {#if control.input && !curves.some((b) => b.item.name === control.input)}
+                <option value={control.input}>{control.input} (missing)</option>
+              {/if}
+              {#each curves as b (b.item.name)}
+                <option value={b.item.name}>{b.item.name} · {BEHAVIOR_LABELS[b.ref.kind as keyof typeof BEHAVIOR_LABELS]}</option>
+              {/each}
+              <option value={NEW_CURVE}>{curves.length ? '+ New curve…' : '+ New curve for this fan'}</option>
+            </select>
+          </label>
+          <label class="line">
+            <span class="label">Output</span>
+            <select class="field output" value={control.id ?? ''} title={outputLabel(control)} onchange={(e) => setOutput(index, e.currentTarget.value)}>
+              {#if !control.id}<option value="">None</option>{/if}
+              {#if control.id && !outputs.some((o) => o.id === control.id)}
+                <option value={control.id}>{studio.hardware ? `Not on this computer (${control.id})` : control.id}</option>
+              {/if}
+              {#each groupByDevice(outputs) as group (group.label)}
+                <optgroup label={group.label}>
+                  {#each group.items as o (o.id)}
+                    {@const user = config.Control.find((c, i) => i !== index && c.id === o.id)}
+                    <option value={o.id}>{shortName(o)}{user ? `  (also ${user.name})` : ''}</option>
+                  {/each}
+                </optgroup>
+              {/each}
+            </select>
+          </label>
+        </div>
         {#each issues as issue, i (i)}
           <div class="issue {issue.severity}"><Icon name={issue.severity === 'error' ? 'error' : 'warning'} size={14} /><span>{issue.message}</span></div>
         {/each}
@@ -295,7 +297,7 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    padding: 10px 12px 10px 18px;
+    padding: 10px 12px;
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--surface);
@@ -320,27 +322,33 @@
     border-radius: var(--radius);
     background: var(--accent-soft);
   }
-  /* The handle runs down the card's left margin, seen when the card is hovered. */
+  .rows {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  /* The handle fills the space left of the Curve and Output labels. */
   .grip {
     position: absolute;
     top: 0;
     bottom: 0;
-    left: 0;
+    left: -3px;
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 18px;
+    width: 20px;
     padding: 0;
     border: none;
-    border-radius: var(--radius) 0 0 var(--radius);
+    border-radius: 5px;
     background: transparent;
     color: var(--muted);
     cursor: grab;
-    opacity: 0;
+    opacity: 0.5;
     touch-action: none;
   }
   .grip:hover {
-    background: var(--surface-2);
+    background: var(--surface-3);
   }
   .fan:hover .grip,
   .fan.lifted .grip,
