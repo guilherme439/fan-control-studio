@@ -63,27 +63,29 @@
   {/if}
 
   <div class="config">
-    <select
-      class="field"
-      aria-label="Configuration"
-      value={studio.configName ?? ''}
-      disabled={studio.configs.length === 0}
-      onchange={(e) => {
-        const select = e.currentTarget
-        const name = select.value
-        select.value = studio.configName ?? ''
-        void studio.switchConfig(name)
-      }}
-    >
-      {#if studio.configs.length === 0}<option value="">No configurations</option>{/if}
-      {#each studio.configs as c (c.name)}
-        <option value={c.name} disabled={!!c.error} title={c.error ?? ''}>
-          {c.name}{c.name === studio.activeConfig ? '  ·  in use' : ''}{c.error ? '  ·  cannot open' : ''}
-        </option>
-      {/each}
-    </select>
+    <div class="picker">
+      <select
+        class="field"
+        aria-label="Configuration"
+        value={studio.configName ?? ''}
+        disabled={studio.configs.length === 0}
+        onchange={(e) => {
+          const select = e.currentTarget
+          const name = select.value
+          select.value = studio.configName ?? ''
+          void studio.switchConfig(name)
+        }}
+      >
+        {#if studio.configs.length === 0}<option value="">No configurations</option>{/if}
+        {#each studio.configs as c (c.name)}
+          <option value={c.name} disabled={!!c.error} title={c.error ?? ''}>
+            {c.name}{c.name === studio.activeConfig ? '  ·  in use' : ''}{c.error ? '  ·  cannot open' : ''}
+          </option>
+        {/each}
+      </select>
+      <Menu label="Configuration actions" items={configMenu} align="left" />
+    </div>
     {#if studio.dirty}<span class="unsaved" title="Unsaved changes">Unsaved</span>{/if}
-    <Menu label="Configuration actions" items={configMenu} align="left" />
   </div>
 
   <div class="spacer"></div>
@@ -172,9 +174,35 @@
     align-items: center;
     gap: 6px;
   }
-  .config select {
+  /* The configuration list and its actions, as one bordered control. */
+  .picker {
+    display: flex;
+    align-items: center;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+  }
+  .picker:hover {
+    border-color: var(--muted);
+  }
+  .picker:focus-within {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .picker select {
     width: clamp(170px, 18vw, 240px);
+    border: none;
+    background: transparent;
     font-weight: 550;
+  }
+  .picker select:focus {
+    box-shadow: none;
+  }
+  .picker :global(.menu > .btn) {
+    height: 30px;
+    border: none;
+    border-left: 1px solid var(--border);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
   }
   .install {
     width: 190px;
