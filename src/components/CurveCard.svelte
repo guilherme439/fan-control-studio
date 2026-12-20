@@ -30,6 +30,9 @@
 
   let { nodeRef, item, color, mover }: { nodeRef: NodeRef; item: Behavior; color: string; mover: CardMover } = $props()
 
+  /** How many columns of dots the drag handle shows: the fan cards' handle, lying down. */
+  const GRIP_COLUMNS = 6
+
   const STEPS: Record<string, -1 | 1> = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }
 
   const kind = $derived(nodeRef.kind as BehaviorKind)
@@ -145,10 +148,10 @@
       mover.step(STEPS[e.key])
     }}
   >
-    <svg width="13" height="8" viewBox="0 0 13 8" fill="currentColor" aria-hidden="true">
-      {#each [1.5, 6.5, 11.5] as x (x)}
-        <circle cx={x} cy="1.5" r="1.3" />
-        <circle cx={x} cy="6.5" r="1.3" />
+    <svg width={GRIP_COLUMNS * 5} height="8" viewBox="0 0 {GRIP_COLUMNS * 5} 8" fill="currentColor" aria-hidden="true">
+      {#each { length: GRIP_COLUMNS } as _, column (column)}
+        <circle cx={column * 5 + 2.5} cy="1.5" r="1.3" />
+        <circle cx={column * 5 + 2.5} cy="6.5" r="1.3" />
       {/each}
     </svg>
   </button>
@@ -327,18 +330,19 @@
     background: var(--surface);
     min-width: 0;
   }
-  /* The drag handle sits in the card's top-left corner, inside its padding. */
+  /* The drag handle fills the card's top padding, edge to edge. */
   .grip {
     position: absolute;
     top: 0;
     left: 0;
+    right: 0;
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 30px;
     height: 12px;
-    padding: 2px 0 0;
+    padding: 0;
     border: none;
+    border-radius: calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0 0;
     background: transparent;
     color: var(--muted);
     cursor: grab;
