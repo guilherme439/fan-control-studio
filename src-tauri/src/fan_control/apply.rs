@@ -15,9 +15,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
-use crate::install::{Installation, Launch};
-use crate::process::{RunningInstance, ServiceUnit};
-use crate::{process, settings};
+use crate::fan_control::install::{Installation, Launch};
+use crate::fan_control::process::{RunningInstance, ServiceUnit};
+use crate::fan_control::{process, settings};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -64,14 +64,14 @@ impl Processes for RealProcesses {
 }
 
 fn apply_with(install: &Installation, name: &str, start: bool, processes: &mut impl Processes) -> Result<ApplyOutcome> {
-    crate::store::validate_name(name)?;
+    crate::fan_control::configs::validate_name(name)?;
     let running = processes.find_running();
     let (services, plain): (Vec<_>, Vec<_>) = running.iter().cloned().partition(|r| r.service.is_some());
 
     processes.stop(install, &plain)?;
 
     settings::set_current_config(&install.config_dir, name)?;
-    clear_cache(install)?;
+    clear_cached_config(install)?;
 
     let mut started = false;
     for unit in services.iter().filter_map(|r| r.service.as_ref()) {
@@ -90,7 +90,7 @@ fn apply_with(install: &Installation, name: &str, start: bool, processes: &mut i
 
 /// Deletes fan-control's cached configuration, so the saved file is what it
 /// loads.
-pub fn clear_cache(install: &Installation) -> Result<()> {
+pub fn clear_cached_config(install: &Installation) -> Result<()> {
     let path = install.cached_config();
     match std::fs::remove_file(&path) {
         Ok(()) => Ok(()),
@@ -104,7 +104,7 @@ mod tests {
     use std::path::Path;
 
     use super::*;
-    use crate::install::InstallKind;
+    use crate::fan_control::install::InstallKind;
 
     /// Stands in for fan-control and the system: records what applying does,
     /// and on being stopped writes the cache as fan-control does on exit.

@@ -1,39 +1,23 @@
 //! Fan Control Studio: a graphical editor for fan-control's configurations.
 //!
-//! This side does what a web page cannot: read and write fan-control's files,
-//! and run fan-control. Everything about fans and temperatures is
-//! fan-control's; everything about how it looks is the interface's.
+//! This side reads and writes fan-control's files and runs fan-control.
+//! Everything about fans and temperatures is fan-control's; everything about
+//! how it looks is the interface's.
 
-mod apply;
-mod config;
-// Public only for the tests in tests/, which start a real helper.
-#[doc(hidden)]
-pub mod elevation;
+mod backups;
+mod commands;
 #[doc(hidden)]
 pub mod error;
-mod hardware;
-#[cfg(windows)]
+mod fan_control;
+mod files;
+// Public only for the tests in tests/, which start a real helper.
 #[doc(hidden)]
-pub mod helper;
-mod install;
-#[doc(hidden)]
-pub mod privileged;
-mod process;
-mod settings;
-mod store;
+pub mod rights;
 
-use std::path::{Path, PathBuf};
-#[cfg(windows)]
-use std::sync::Arc;
 use std::sync::Mutex;
 
-use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, State, WebviewWindow};
-
-use crate::config::Config;
-use crate::error::{Error, Result};
-use crate::install::Installation;
-use crate::privileged::Request;
+use crate::fan_control::install::{self, Installation};
+use crate::rights::Runner;
 
 struct AppState {
     /// The fan-control this editor works with, if one was found.
@@ -41,360 +25,12 @@ struct AppState {
     runner: Runner,
 }
 
-/// Where the work that needs fan-control's rights runs.
-#[derive(Clone)]
-enum Runner {
-    /// In this process, which has them: on Linux, on a standard Windows
-    /// account (whose fan-control runs with the same rights), or when this
-    /// program was started as administrator.
-    Here,
-    /// In the administrator helper: an administrator's account on Windows.
-    #[cfg(windows)]
-    Helper(Arc<helper::Helper>),
-}
-
-impl Runner {
-    fn for_this_process() -> Self {
-        #[cfg(windows)]
-        if elevation::rights() == elevation::Rights::Limited {
-            return Runner::Helper(Arc::new(helper::Helper::default()));
-        }
-        Runner::Here
-    }
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Environment {
-    os: &'static str,
-    app_version: String,
-    installation: Option<Installation>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct FanControlState {
-    settings: settings::Settings,
-    configs: Vec<store::ConfigEntry>,
-    hardware: Option<hardware::HardwareList>,
-    hardware_error: Option<String>,
-    running: bool,
-    /// fan-control 26.01 on Windows crashes at startup without its cache
-    /// folder, and does not create it.
-    cache_dir_exists: bool,
-    /// fan-control will load its cached copy instead of the saved file.
-    has_cached_config: bool,
-}
-
-#[tauri::command]
-async fn get_environment(app: AppHandle, state: State<'_, AppState>, refresh: bool) -> Result<Environment> {
-    let installation = if refresh {
-        let found = blocking(|| Ok(install::detect())).await?;
-        *state.installation.lock().unwrap() = found.clone();
-        found
-    } else {
-        state.installation.lock().unwrap().clone()
-    };
-    Ok(Environment {
-        os: std::env::consts::OS,
-        app_version: app.package_info().version.to_string(),
-        installation,
-    })
-}
-
-#[tauri::command]
-async fn get_fan_control_state(state: State<'_, AppState>) -> Result<FanControlState> {
-    let install = installation(&state)?;
-    blocking(move || {
-        let (hardware, hardware_error) = match hardware::read(&install.config_dir) {
-            Ok(list) => (list, None),
-            Err(e) => (None, Some(e.to_string())),
-        };
-        Ok(FanControlState {
-            settings: settings::read(&install.config_dir)?,
-            configs: store::list(&install.config_dir)?,
-            hardware,
-            hardware_error,
-            running: !process::find_running().is_empty(),
-            cache_dir_exists: install.cache_dir.is_dir(),
-            has_cached_config: install.cached_config().is_file(),
-        })
-    })
-    .await
-}
-
-#[tauri::command]
-async fn read_config(state: State<'_, AppState>, name: String) -> Result<store::LoadedConfig> {
-    let install = installation(&state)?;
-    blocking(move || store::read(&install.config_dir, &name)).await
-}
-
-/// Saves over an existing configuration. `revision` is the one it was read
-/// with; without `overwrite`, a file changed since then is not replaced.
-#[tauri::command]
-async fn save_config(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    name: String,
-    config: Config,
-    revision: Option<String>,
-    overwrite: bool,
-) -> Result<String> {
-    let install = installation(&state)?;
-    let backups = backup_dir(&app)?;
-    blocking(move || {
-        let expect = match (&revision, overwrite) {
-            (Some(rev), false) => store::Expect::Revision(rev),
-            _ => store::Expect::Any,
-        };
-        store::write(&install.config_dir, &backups, &name, &config, expect)
-    })
-    .await
-}
-
-#[tauri::command]
-async fn create_config(app: AppHandle, state: State<'_, AppState>, name: String, config: Config) -> Result<String> {
-    let install = installation(&state)?;
-    let backups = backup_dir(&app)?;
-    blocking(move || store::write(&install.config_dir, &backups, &name, &config, store::Expect::New)).await
-}
-
-#[tauri::command]
-async fn delete_config(app: AppHandle, state: State<'_, AppState>, name: String) -> Result<()> {
-    let install = installation(&state)?;
-    let backups = backup_dir(&app)?;
-    blocking(move || store::delete(&install.config_dir, &backups, &name)).await
-}
-
-/// Renames a configuration, and fan-control's choice of it with it.
-#[tauri::command]
-async fn rename_config(state: State<'_, AppState>, from: String, to: String) -> Result<()> {
-    let install = installation(&state)?;
-    blocking(move || rename_configuration(&install.config_dir, &from, &to)).await
-}
-
-fn rename_configuration(config_dir: &Path, from: &str, to: &str) -> Result<()> {
-    store::rename(config_dir, from, to)?;
-    if settings::read(config_dir)?.current_config.as_deref() == Some(from) {
-        settings::set_current_config(config_dir, to)?;
-    }
-    Ok(())
-}
-
-#[tauri::command]
-async fn apply_config(window: WebviewWindow, state: State<'_, AppState>, name: String, start: bool) -> Result<apply::ApplyOutcome> {
-    let request = Request::Apply { config: name, start };
-    let privileged = Privileged::new(&state, &window);
-    let outcome = blocking(move || privileged.run(request)).await?;
-    serde_json::from_value(outcome).map_err(|e| Error::msg(format!("Could not read the result of applying: {e}")))
-}
-
-#[tauri::command]
-async fn start_fan_control(window: WebviewWindow, state: State<'_, AppState>) -> Result<()> {
-    let privileged = Privileged::new(&state, &window);
-    blocking(move || privileged.run(Request::Start).map(|_| ())).await
-}
-
-/// Has fan-control list the hardware again, and reads the new list. This
-/// runs beside a fan-control that is already running without disturbing it:
-/// `--write-hardware` lists and exits before fan-control takes its
-/// single-instance lock.
-#[tauri::command]
-async fn refresh_hardware(window: WebviewWindow, state: State<'_, AppState>) -> Result<hardware::HardwareList> {
-    let install = installation(&state)?;
-    let privileged = Privileged::new(&state, &window);
-    blocking(move || hardware_list(&install.config_dir, &privileged)).await
-}
-
-/// [`refresh_hardware`], as the window opens. Returns nothing when listing
-/// would need a permission prompt because the one at launch was declined.
-#[tauri::command]
-async fn refresh_hardware_at_launch(
-    window: WebviewWindow,
-    state: State<'_, AppState>,
-) -> Result<Option<hardware::HardwareList>> {
-    let install = installation(&state)?;
-    let privileged = Privileged::new(&state, &window);
-    blocking(move || {
-        if !privileged.is_ready() {
-            return Ok(None);
-        }
-        hardware_list(&install.config_dir, &privileged).map(Some)
-    })
-    .await
-}
-
-fn hardware_list(config_dir: &Path, privileged: &Privileged) -> Result<hardware::HardwareList> {
-    hardware::refresh_with(config_dir, || privileged.run(Request::WriteHardware).map(|_| ()))
-}
-
-/// Work that needs fan-control's rights, with what it needs to run off the
-/// window's thread.
-struct Privileged {
-    installation: Option<Installation>,
-    runner: Runner,
-    /// The window a permission prompt belongs to.
-    #[cfg_attr(not(windows), allow(dead_code))]
-    owner: Option<isize>,
-}
-
-impl Privileged {
-    fn new(state: &AppState, window: &WebviewWindow) -> Self {
-        Privileged {
-            installation: state.installation.lock().unwrap().clone(),
-            runner: state.runner.clone(),
-            owner: owner_window(window),
-        }
-    }
-
-    fn run(&self, request: Request) -> Result<serde_json::Value> {
-        match &self.runner {
-            Runner::Here => privileged::perform(&request, || self.installation.clone(), &privileged::System),
-            #[cfg(windows)]
-            Runner::Helper(helper) => helper.run(&request, self.owner),
-        }
-    }
-
-    /// Whether work can run without a permission prompt. Waits for a prompt
-    /// already showing, such as the one at launch.
-    fn is_ready(&self) -> bool {
-        match &self.runner {
-            Runner::Here => true,
-            #[cfg(windows)]
-            Runner::Helper(helper) => helper.is_running(),
-        }
-    }
-}
-
-#[tauri::command]
-async fn create_cache_dir(state: State<'_, AppState>) -> Result<()> {
-    let install = installation(&state)?;
-    std::fs::create_dir_all(&install.cache_dir).map_err(|e| Error::io(format!("Could not create {}", install.cache_dir.display()), e))
-}
-
-#[tauri::command]
-async fn clear_cached_config(state: State<'_, AppState>) -> Result<()> {
-    let install = installation(&state)?;
-    apply::clear_cache(&install)
-}
-
-/// A folder the interface can open in the file manager.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-enum Folder {
-    /// fan-control's configuration folder.
-    Config,
-    /// This editor's backups.
-    Backups,
-}
-
-#[tauri::command]
-async fn open_folder(app: AppHandle, state: State<'_, AppState>, folder: Folder) -> Result<()> {
-    let folder = match folder {
-        Folder::Config => installation(&state)?.config_dir,
-        Folder::Backups => backup_dir(&app)?,
-    };
-    std::fs::create_dir_all(&folder).map_err(|e| Error::io(format!("Could not create {}", folder.display()), e))?;
-    let opener = if cfg!(windows) { "explorer" } else { "xdg-open" };
-    std::process::Command::new(opener)
-        .arg(&folder)
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| Error::io(format!("Could not open {}", folder.display()), e))
-}
-
-/// Opens a web page in the browser: fan-control's, from the welcome screen.
-#[tauri::command]
-async fn open_url(url: String) -> Result<()> {
-    if !is_web_address(&url) {
-        return Err(Error::msg("Only web addresses can be opened"));
-    }
-    #[cfg(windows)]
-    let mut command = {
-        let mut c = std::process::Command::new("rundll32");
-        c.args(["url.dll,FileProtocolHandler", &url]);
-        c
-    };
-    #[cfg(not(windows))]
-    let mut command = {
-        let mut c = std::process::Command::new("xdg-open");
-        c.arg(&url);
-        c
-    };
-    command.spawn().map(|_| ()).map_err(|e| Error::io("Could not open the browser", e))
-}
-
-/// Whether `url` is safe to hand to the system's opener: a secure web
-/// address, not a file, a program or another scheme's handler, and nothing
-/// that could split into a second argument.
-fn is_web_address(url: &str) -> bool {
-    url.starts_with("https://") && !url.chars().any(|c| c.is_whitespace() || c == '"')
-}
-
-fn installation(state: &AppState) -> Result<Installation> {
-    state.installation.lock().unwrap().clone().ok_or(Error::FanControlNotFound)
-}
-
-fn backup_dir(app: &AppHandle) -> Result<PathBuf> {
-    app.path()
-        .app_data_dir()
-        .map(|dir| dir.join("backups"))
-        .map_err(|e| Error::msg(format!("Could not find a folder for backups: {e}")))
-}
-
-/// The window a permission prompt belongs to, so it opens in front of it.
-fn owner_window(window: &WebviewWindow) -> Option<isize> {
-    #[cfg(windows)]
-    {
-        window.hwnd().ok().map(|hwnd| hwnd.0 as isize)
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = window;
-        None
-    }
-}
-
-/// Starts the administrator helper as the window opens, so its one
-/// permission prompt comes now rather than in the middle of an action. Only
-/// where there is a helper to start and a fan-control for it to run. If the
-/// prompt is declined, the first action that needs the helper asks again.
-fn start_helper_at_launch(app: &AppHandle) {
-    #[cfg(windows)]
-    {
-        let state = app.state::<AppState>();
-        let Runner::Helper(helper) = &state.runner else {
-            return;
-        };
-        if state.installation.lock().unwrap().is_none() {
-            return;
-        }
-        let helper = helper.clone();
-        let owner = app.get_webview_window("main").and_then(|w| owner_window(&w));
-        std::thread::spawn(move || {
-            if let Err(e) = helper.start(owner) {
-                log::warn!("The administrator helper did not start: {e}");
-            }
-        });
-    }
-    #[cfg(not(windows))]
-    let _ = app;
-}
-
-/// Runs blocking work (files, processes) off the thread that draws the
-/// window.
-async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
-    tauri::async_runtime::spawn_blocking(work)
-        .await
-        .map_err(|e| Error::msg(format!("Background task failed: {e}")))?
-}
-
 /// Runs this process as the administrator helper if it was started as one
 /// (on Windows), and returns the code to exit with.
 pub fn run_helper_if_asked() -> Option<i32> {
     #[cfg(windows)]
     {
-        helper::run_if_asked()
+        rights::helper::run_if_asked()
     }
     #[cfg(not(windows))]
     {
@@ -410,86 +46,29 @@ pub fn run() {
         })
         .setup(|app| {
             if cfg!(debug_assertions) {
-                app.handle().plugin(tauri_plugin_log::Builder::default().level(log::LevelFilter::Info).build())?;
+                let log = tauri_plugin_log::Builder::default().level(log::LevelFilter::Info).build();
+                app.handle().plugin(log)?;
             }
-            start_helper_at_launch(app.handle());
+            rights::start_helper_at_launch(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            get_environment,
-            get_fan_control_state,
-            read_config,
-            save_config,
-            create_config,
-            delete_config,
-            rename_config,
-            apply_config,
-            start_fan_control,
-            refresh_hardware,
-            refresh_hardware_at_launch,
-            create_cache_dir,
-            clear_cached_config,
-            open_folder,
-            open_url,
+            commands::fan_control::get_environment,
+            commands::fan_control::get_fan_control_state,
+            commands::fan_control::apply_config,
+            commands::fan_control::start_fan_control,
+            commands::fan_control::refresh_hardware,
+            commands::fan_control::refresh_hardware_at_launch,
+            commands::fan_control::create_cache_dir,
+            commands::fan_control::clear_cached_config,
+            commands::configs::read_config,
+            commands::configs::save_config,
+            commands::configs::create_config,
+            commands::configs::delete_config,
+            commands::configs::rename_config,
+            commands::system::open_folder,
+            commands::system::open_url,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Fan Control Studio");
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn opens_only_secure_web_addresses() {
-        for ok in ["https://github.com/wiiznokes/fan-control", "https://github.com/wiiznokes/fan-control#installation?x=1&y=2"] {
-            assert!(is_web_address(ok), "{ok}");
-        }
-        for bad in [
-            "http://example.com",
-            "file:///C:/Windows/System32/calc.exe",
-            "C:\\Windows\\System32\\calc.exe",
-            "javascript:alert(1)",
-            "ms-settings:privacy",
-            "https://example.com/ calc.exe",
-            "https://example.com/\"--x",
-            "https://example.com/\ncalc",
-            " https://example.com",
-        ] {
-            assert!(!is_web_address(bad), "{bad:?}");
-        }
-    }
-
-    fn settings_naming(dir: &Path, current: &str) {
-        std::fs::write(dir.join("settings.toml"), format!("theme = \"Dark\"\ncurrent_config = \"{current}\"\n")).unwrap();
-    }
-
-    #[test]
-    fn renaming_the_configuration_in_use_keeps_fan_control_on_it() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("quiet.toml"), "").unwrap();
-        settings_naming(dir.path(), "quiet");
-
-        rename_configuration(dir.path(), "quiet", "night").unwrap();
-
-        assert!(dir.path().join("night.toml").is_file());
-        assert_eq!(settings::read(dir.path()).unwrap().current_config.as_deref(), Some("night"));
-    }
-
-    #[test]
-    fn renaming_another_configuration_leaves_fan_controls_choice_alone() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("quiet.toml"), "").unwrap();
-        std::fs::write(dir.path().join("loud.toml"), "").unwrap();
-        settings_naming(dir.path(), "quiet");
-        let before = std::fs::read_to_string(dir.path().join("settings.toml")).unwrap();
-
-        rename_configuration(dir.path(), "loud", "gaming").unwrap();
-        assert_eq!(std::fs::read_to_string(dir.path().join("settings.toml")).unwrap(), before);
-
-        // A rename that fails leaves the settings pointing where they did.
-        assert!(rename_configuration(dir.path(), "quiet", "gaming").is_err());
-        assert_eq!(settings::read(dir.path()).unwrap().current_config.as_deref(), Some("quiet"));
-        assert!(dir.path().join("quiet.toml").is_file());
-    }
 }

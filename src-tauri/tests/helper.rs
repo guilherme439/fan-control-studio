@@ -10,10 +10,10 @@ use std::process::{Child, Command, ExitStatus};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use fan_control_studio_lib::elevation::Process;
 use fan_control_studio_lib::error::Error;
-use fan_control_studio_lib::helper::Helper;
-use fan_control_studio_lib::privileged::Request;
+use fan_control_studio_lib::rights::elevation::Process;
+use fan_control_studio_lib::rights::helper::Helper;
+use fan_control_studio_lib::rights::request::Request;
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_fan-control-studio");
 

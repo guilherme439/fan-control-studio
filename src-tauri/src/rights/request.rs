@@ -10,10 +10,10 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::apply::{self, ApplyOutcome};
 use crate::error::{Error, ErrorKind, Result};
-use crate::install::Installation;
-use crate::process;
+use crate::fan_control::apply::{self, ApplyOutcome};
+use crate::fan_control::install::Installation;
+use crate::fan_control::process;
 
 /// Something only a program with fan-control's rights can do. It never
 /// carries a command to run: whoever performs it finds fan-control itself.
@@ -113,7 +113,7 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
-    use crate::install::{InstallKind, Launch};
+    use crate::fan_control::install::{InstallKind, Launch};
 
     #[derive(Default)]
     struct Recorder {

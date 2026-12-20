@@ -10,7 +10,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
-use crate::store::modified_ms;
+use crate::files::{modified_ms, read_text_if_present};
 
 pub const FILE_NAME: &str = "hardware.toml";
 
@@ -42,10 +42,8 @@ pub struct HardwareList {
 /// The list fan-control last wrote, if it has written one.
 pub fn read(config_dir: &Path) -> Result<Option<HardwareList>> {
     let path = config_dir.join(FILE_NAME);
-    let text = match std::fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(Error::io(format!("Could not read {}", path.display()), e)),
+    let Some(text) = read_text_if_present(&path)? else {
+        return Ok(None);
     };
     let hardware = toml::from_str(&text).map_err(|e| Error::Parse {
         file: FILE_NAME.to_string(),

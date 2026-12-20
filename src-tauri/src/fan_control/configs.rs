@@ -1,23 +1,22 @@
 //! fan-control's configuration files: one `<name>.toml` per configuration in
 //! its configuration folder, beside `settings.toml` and `hardware.toml`.
 //!
-//! Every write is atomic (a temporary file renamed over the old one), keeps a
-//! copy of what it replaced in this editor's own backup folder, and refuses to
+//! Every write is atomic, keeps a backup of what it replaced, and refuses to
 //! overwrite a file that changed since it was read.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
-use crate::config::Config;
+use crate::backups;
 use crate::error::{Error, Result};
+use crate::fan_control::config::Config;
+use crate::fan_control::settings;
+use crate::files::{modified_ms, read_if_present, write_atomically};
 
 /// Files in the configuration folder that are not configurations.
 const NOT_CONFIGS: [&str; 2] = ["settings", "hardware"];
-/// Backups kept per configuration.
-const BACKUPS_KEPT: usize = 20;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -98,11 +97,7 @@ pub enum Expect<'a> {
 pub fn write(config_dir: &Path, backup_dir: &Path, name: &str, config: &Config, expect: Expect) -> Result<String> {
     config.check()?;
     let path = config_path(config_dir, name)?;
-    let current = match std::fs::read(&path) {
-        Ok(bytes) => Some(bytes),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(e) => return Err(Error::io(format!("Could not read {}", path.display()), e)),
-    };
+    let current = read_if_present(&path)?;
     match (&expect, &current) {
         (Expect::New, Some(_)) => return Err(Error::AlreadyExists(name.to_string())),
         (Expect::Revision(rev), Some(bytes)) if revision(bytes) != *rev => return Err(Error::Conflict(name.to_string())),
@@ -115,7 +110,7 @@ pub fn write(config_dir: &Path, backup_dir: &Path, name: &str, config: &Config, 
         if bytes == text.as_bytes() {
             return Ok(revision(bytes));
         }
-        backup(backup_dir, name, bytes)?;
+        backups::keep(backup_dir, name, bytes)?;
     }
     std::fs::create_dir_all(config_dir).map_err(|e| Error::io(format!("Could not create {}", config_dir.display()), e))?;
     write_atomically(&path, text.as_bytes())?;
@@ -125,19 +120,24 @@ pub fn write(config_dir: &Path, backup_dir: &Path, name: &str, config: &Config, 
 pub fn delete(config_dir: &Path, backup_dir: &Path, name: &str) -> Result<()> {
     let path = config_path(config_dir, name)?;
     let bytes = std::fs::read(&path).map_err(|e| Error::io(format!("Could not read {}", path.display()), e))?;
-    backup(backup_dir, name, &bytes)?;
+    backups::keep(backup_dir, name, &bytes)?;
     std::fs::remove_file(&path).map_err(|e| Error::io(format!("Could not delete {}", path.display()), e))
 }
 
+/// Renames a configuration, and fan-control's choice of it with it.
 pub fn rename(config_dir: &Path, from: &str, to: &str) -> Result<()> {
     let source = config_path(config_dir, from)?;
     let target = config_path(config_dir, to)?;
-    // On Windows a case-only rename finds itself as the target; let it through.
+    // On Windows a case-only rename finds itself as the target.
     let same_file = cfg!(windows) && from.to_lowercase() == to.to_lowercase();
     if target.exists() && !same_file {
         return Err(Error::AlreadyExists(to.to_string()));
     }
-    std::fs::rename(&source, &target).map_err(|e| Error::io(format!("Could not rename {from} to {to}"), e))
+    std::fs::rename(&source, &target).map_err(|error| Error::io(format!("Could not rename {from} to {to}"), error))?;
+    if settings::read(config_dir)?.current_config.as_deref() == Some(from) {
+        settings::set_current_config(config_dir, to)?;
+    }
+    Ok(())
 }
 
 /// The path of configuration `name`, if `name` can be one.
@@ -178,60 +178,16 @@ pub fn validate_name(name: &str) -> Result<()> {
     Ok(())
 }
 
-/// Replaces `path` with `bytes` so a reader sees the old file or the new one,
-/// never a half-written one.
-pub fn write_atomically(path: &Path, bytes: &[u8]) -> Result<()> {
-    let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
-    let temp = path.with_file_name(format!(".{file_name}.{}.tmp", std::process::id()));
-    std::fs::write(&temp, bytes).map_err(|e| Error::io(format!("Could not write {}", temp.display()), e))?;
-    std::fs::rename(&temp, path).map_err(|e| {
-        let _ = std::fs::remove_file(&temp);
-        Error::io(format!("Could not replace {}", path.display()), e)
-    })
-}
-
-fn backup(backup_dir: &Path, name: &str, bytes: &[u8]) -> Result<()> {
-    std::fs::create_dir_all(backup_dir).map_err(|e| Error::io(format!("Could not create {}", backup_dir.display()), e))?;
-    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
-    let path = backup_dir.join(format!("{name}.{stamp}.toml"));
-    std::fs::write(&path, bytes).map_err(|e| Error::io(format!("Could not write the backup {}", path.display()), e))?;
-    prune_backups(backup_dir, name);
-    Ok(())
-}
-
-fn prune_backups(backup_dir: &Path, name: &str) {
-    let Ok(entries) = std::fs::read_dir(backup_dir) else {
-        return;
-    };
-    let prefix = format!("{name}.");
-    let mut stamped: Vec<(u128, PathBuf)> = entries
-        .flatten()
-        .filter_map(|e| {
-            let file = e.file_name().into_string().ok()?;
-            let stamp = file.strip_prefix(&prefix)?.strip_suffix(".toml")?.parse().ok()?;
-            Some((stamp, e.path()))
-        })
-        .collect();
-    stamped.sort_by_key(|(stamp, _)| std::cmp::Reverse(*stamp));
-    for (_, old) in stamped.into_iter().skip(BACKUPS_KEPT) {
-        let _ = std::fs::remove_file(old);
-    }
-}
-
 fn revision(bytes: &[u8]) -> String {
     let mut hasher = DefaultHasher::new();
     bytes.hash(&mut hasher);
     format!("{:016x}-{}", hasher.finish(), bytes.len())
 }
 
-pub fn modified_ms(path: &Path) -> Option<u64> {
-    let modified = std::fs::metadata(path).ok()?.modified().ok()?;
-    Some(modified.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::backups::BACKUPS_KEPT;
 
     const SIMPLE: &str = "[[Flat]]\nname = \"full\"\nvalue = 100\n";
 
@@ -421,5 +377,39 @@ mod tests {
         let names: Vec<_> = list(&config).unwrap().into_iter().map(|c| c.name).collect();
         assert_eq!(names, ["Quiet"]);
         assert_eq!(read(&config, "Quiet").unwrap().config, Config::parse(SIMPLE, "x").unwrap());
+    }
+
+    fn settings_naming(dir: &Path, current: &str) {
+        let settings = format!("theme = \"Dark\"\ncurrent_config = \"{current}\"\n");
+        std::fs::write(dir.join("settings.toml"), settings).unwrap();
+    }
+
+    #[test]
+    fn renaming_the_configuration_in_use_keeps_fan_control_on_it() {
+        let (_root, config, _) = dirs();
+        std::fs::write(config.join("quiet.toml"), SIMPLE).unwrap();
+        settings_naming(&config, "quiet");
+
+        rename(&config, "quiet", "night").unwrap();
+
+        assert!(config.join("night.toml").is_file());
+        assert_eq!(settings::read(&config).unwrap().current_config.as_deref(), Some("night"));
+    }
+
+    #[test]
+    fn renaming_another_configuration_leaves_fan_controls_choice_alone() {
+        let (_root, config, _) = dirs();
+        std::fs::write(config.join("quiet.toml"), SIMPLE).unwrap();
+        std::fs::write(config.join("loud.toml"), SIMPLE).unwrap();
+        settings_naming(&config, "quiet");
+        let before = std::fs::read_to_string(config.join("settings.toml")).unwrap();
+
+        rename(&config, "loud", "gaming").unwrap();
+        assert_eq!(std::fs::read_to_string(config.join("settings.toml")).unwrap(), before);
+
+        // A rename that fails leaves the settings pointing where they did.
+        assert!(rename(&config, "quiet", "gaming").is_err());
+        assert_eq!(settings::read(&config).unwrap().current_config.as_deref(), Some("quiet"));
+        assert!(config.join("quiet.toml").is_file());
     }
 }

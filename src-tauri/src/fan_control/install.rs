@@ -17,7 +17,7 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
-use crate::process::{self, RunningInstance};
+use crate::fan_control::process::{self, RunningInstance};
 
 pub const FLATPAK_ID: &str = "io.github.wiiznokes.fan-control";
 const QUALIFIER: &str = "io.github";

@@ -46,10 +46,10 @@ use windows_sys::Win32::System::Pipes::{
 };
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
-use crate::elevation::{self, Process};
+use super::elevation::{self, Process};
+use super::request::{Request, Response, System, perform};
 use crate::error::{Error, Result};
-use crate::install;
-use crate::privileged::{self, Request, Response};
+use crate::fan_control::install;
 
 /// The argument that starts this program as the helper, followed by the
 /// pipe's name and the window's process id.
@@ -71,7 +71,7 @@ pub fn run_if_asked() -> Option<i32> {
     }
     let code = match (args.get(2), args.get(3).and_then(|pid| pid.parse::<u32>().ok())) {
         (Some(pipe), Some(window)) if args.len() == 4 && is_helper_pipe(pipe) => {
-            let perform = |request: &Request| privileged::perform(request, install::detect, &privileged::System);
+            let perform = |request: &Request| perform(request, install::detect, &System);
             match serve(pipe, window, perform) {
                 Ok(()) => 0,
                 Err(_) => 1,

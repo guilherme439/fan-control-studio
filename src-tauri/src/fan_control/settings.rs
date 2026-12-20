@@ -11,6 +11,7 @@ use serde::Serialize;
 use toml_edit::{DocumentMut, value};
 
 use crate::error::{Error, Result};
+use crate::files::{read_text_if_present, write_atomically};
 
 pub const FILE_NAME: &str = "settings.toml";
 
@@ -25,10 +26,8 @@ pub struct Settings {
 
 pub fn read(config_dir: &Path) -> Result<Settings> {
     let path = config_dir.join(FILE_NAME);
-    let text = match std::fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Settings::default()),
-        Err(e) => return Err(Error::io(format!("Could not read {}", path.display()), e)),
+    let Some(text) = read_text_if_present(&path)? else {
+        return Ok(Settings::default());
     };
     let doc = parse(&text)?;
     Ok(Settings {
@@ -40,14 +39,10 @@ pub fn read(config_dir: &Path) -> Result<Settings> {
 /// Makes `name` the configuration fan-control loads at its next start.
 pub fn set_current_config(config_dir: &Path, name: &str) -> Result<()> {
     let path = config_dir.join(FILE_NAME);
-    let text = match std::fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(Error::io(format!("Could not read {}", path.display()), e)),
-    };
+    let text = read_text_if_present(&path)?.unwrap_or_default();
     let mut doc = parse(&text)?;
     doc["current_config"] = value(name);
-    crate::store::write_atomically(&path, doc.to_string().as_bytes())
+    write_atomically(&path, doc.to_string().as_bytes())
 }
 
 fn parse(text: &str) -> Result<DocumentMut> {
