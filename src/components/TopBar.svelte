@@ -21,7 +21,7 @@
 
   /** What the main button does, said plainly. */
   const applyLabel = $derived(
-    studio.isActive ? (studio.dirty ? 'Save & apply' : 'Apply') : studio.dirty ? 'Save & use' : 'Use this configuration',
+    studio.isActive ? (studio.dirty ? 'Save & Apply' : 'Apply') : studio.dirty ? 'Save & Use' : 'Use this configuration',
   )
   const applyHint = $derived(
     studio.running
