@@ -15,7 +15,10 @@ A graphical editor for [fan-control](https://github.com/wiiznokes/fan-control) c
 ## Install
 
 1. Install [fan-control](https://github.com/wiiznokes/fan-control) 26.01 and run it once.
-2. Download Fan Control Studio from the [releases](../../releases): the `-setup.exe` for Windows, or the `.AppImage`, `.deb` or `.rpm` for Linux.
+2. Download Fan Control Studio from the [releases](../../releases):
+   - Windows: the `-setup.exe`
+   - Linux: the `.AppImage`, `.deb` or `.rpm`
+
 
 > On Linux, fan-control 26.01 stops when its window is closed, and the fans go back to the motherboard's control. Keep its window open; minimizing it is fine.
 
