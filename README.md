@@ -4,9 +4,7 @@
 
 # Fan Control Studio
 
-**Draw your fan curves instead of typing them.**
-
-A graphical editor for [fan-control](https://github.com/wiiznokes/fan-control) configurations, on Windows and Linux.
+**A graphical editor for [fan-control](https://github.com/wiiznokes/fan-control) configurations, on Windows and Linux.**
 
 </div>
 
