@@ -130,6 +130,7 @@ fn flatpak() -> Option<Installation> {
 }
 
 /// `flatpak run`, which starts the Flatpak from outside its sandbox.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn flatpak_launch() -> Launch {
     Launch {
         program: "flatpak".to_string(),
