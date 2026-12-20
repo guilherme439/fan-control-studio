@@ -1,3 +1,14 @@
+<script lang="ts" module>
+  /** What the card's drag handle reports to the list that moves it. */
+  export interface CardMover {
+    start(e: PointerEvent): void
+    follow(e: PointerEvent): void
+    end(): void
+    /** Moves the card by one place, for the arrow keys. */
+    step(by: -1 | 1): void
+  }
+</script>
+
 <script lang="ts">
   // One curve: its chart, the temperature it follows, and (in small print)
   // the fans that use it. Fans are linked to curves in the fan list.
@@ -17,7 +28,9 @@
   import Popover from './Popover.svelte'
   import TemperaturePicker from './TemperaturePicker.svelte'
 
-  let { nodeRef, item, color }: { nodeRef: NodeRef; item: Behavior; color: string } = $props()
+  let { nodeRef, item, color, mover }: { nodeRef: NodeRef; item: Behavior; color: string; mover: CardMover } = $props()
+
+  const STEPS: Record<string, -1 | 1> = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }
 
   const kind = $derived(nodeRef.kind as BehaviorKind)
   let selected = $state<number | null>(null)
@@ -118,6 +131,27 @@
 </script>
 
 <article class="card" style:--curve={color} {@attach revealAs('curve', item.name)}>
+  <button
+    class="grip"
+    aria-label="Move {item.name}"
+    title="Drag to reorder"
+    onpointerdown={(e) => mover.start(e)}
+    onpointermove={(e) => mover.follow(e)}
+    onpointerup={() => mover.end()}
+    onpointercancel={() => mover.end()}
+    onkeydown={(e) => {
+      if (!(e.key in STEPS)) return
+      e.preventDefault()
+      mover.step(STEPS[e.key])
+    }}
+  >
+    <svg width="13" height="8" viewBox="0 0 13 8" fill="currentColor" aria-hidden="true">
+      {#each [1.5, 6.5, 11.5] as x (x)}
+        <circle cx={x} cy="1.5" r="1.3" />
+        <circle cx={x} cy="6.5" r="1.3" />
+      {/each}
+    </svg>
+  </button>
   <header>
     <ColorDot curve={item.name} {color} />
     <NameField value={item.name} {nodeRef} label="Curve name" strong />
@@ -282,6 +316,7 @@
 
 <style>
   .card {
+    position: relative;
     container: card / inline-size;
     display: flex;
     flex-direction: column;
@@ -291,6 +326,28 @@
     border-radius: var(--radius);
     background: var(--surface);
     min-width: 0;
+  }
+  /* The drag handle sits in the card's top-left corner, inside its padding. */
+  .grip {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 12px;
+    padding: 2px 0 0;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    cursor: grab;
+    opacity: 0.5;
+    touch-action: none;
+  }
+  .card:hover .grip,
+  .grip:focus-visible {
+    opacity: 1;
   }
   header {
     display: flex;

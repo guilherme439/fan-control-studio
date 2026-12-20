@@ -106,7 +106,8 @@ class CurveColors {
 
 export const curveColors = new CurveColors()
 
-/** The key colors are kept under, for a configuration of an installation. */
-export function colorKey(installId: string | null, configName: string | null): string | null {
+/** The key the editor's own data (curve colors and order) is kept under,
+ * for a configuration of an installation. */
+export function configKey(installId: string | null, configName: string | null): string | null {
   return installId && configName ? `${installId}/${configName}` : null
 }

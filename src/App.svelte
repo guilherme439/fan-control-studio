@@ -10,7 +10,7 @@
   import Toasts from './components/Toasts.svelte'
   import TopBar from './components/TopBar.svelte'
   import Welcome from './components/Welcome.svelte'
-  import { colorKey, curveColors } from './lib/curveColors.svelte'
+  import { configKey, curveColors } from './lib/curveColors.svelte'
   import { dialogs } from './lib/dialogs.svelte'
   import { behaviors } from './lib/model'
   import { studio } from './lib/studio.svelte'
@@ -21,7 +21,7 @@
   // they are drawn.
   $effect.pre(() => {
     curveColors.track(
-      colorKey(studio.installId, studio.configName),
+      configKey(studio.installId, studio.configName),
       studio.config ? behaviors(studio.config).map((b) => b.item.name) : [],
     )
   })

@@ -41,6 +41,8 @@ The **top bar** shows the configuration you are editing, whether fan-control is 
 
 A curve and the fans that use it share a color. Each new curve gets a color of its own and keeps it. To choose another, click the colored dot on the curve's card or on one of its fans. Colors are kept by Fan Control Studio for each configuration, not in the configuration file, so fan-control's own window does not show them.
 
+To reorder the curves, drag one by the dots in its top-left corner, or focus them and use the arrow keys. Like colors, the order is kept by Fan Control Studio on this computer, for each configuration: the configuration file keeps fan-control's own order, which groups curves by type.
+
 ## Editing curves
 
 Each curve is a graph of fan speed (up the side) against temperature (along the bottom).

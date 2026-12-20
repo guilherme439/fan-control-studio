@@ -1,7 +1,8 @@
 // The editor's state: which fan-control, which configuration, its edits.
 
 import { api, errorMessage, isBackendError } from './api'
-import { colorKey, curveColors } from './curveColors.svelte'
+import { configKey, curveColors } from './curveColors.svelte'
+import { curveOrder } from './curveOrder.svelte'
 import { dialogs } from './dialogs.svelte'
 import { completeConfig, configFromHardware } from './model'
 import type { Config, Environment, InstallState } from './types'
@@ -65,6 +66,8 @@ class Studio {
   activeConfig = $derived(this.info?.settings.currentConfig ?? null)
   running = $derived((this.info?.running.length ?? 0) > 0)
   isActive = $derived(this.configName !== null && this.configName === this.activeConfig)
+  /** The key the editor's own data for the open configuration is kept under. */
+  editorKey = $derived(configKey(this.installId, this.configName))
 
   // Loading
 
@@ -304,7 +307,8 @@ class Studio {
     const copy = JSON.parse(JSON.stringify(this.config))
     await this.run('Duplicating', async () => {
       await api.createConfig(this.installId!, name, copy)
-      curveColors.copyConfig(colorKey(this.installId, this.configName)!, colorKey(this.installId, name)!)
+      curveColors.copyConfig(configKey(this.installId, this.configName)!, configKey(this.installId, name)!)
+      curveOrder.copyConfig(configKey(this.installId, this.configName)!, configKey(this.installId, name)!)
       await this.refreshInfo()
       await this.openConfig(name)
     })
@@ -328,7 +332,8 @@ class Studio {
     if (!name) return
     await this.run('Renaming', async () => {
       await api.renameConfig(this.installId!, from, name)
-      curveColors.moveConfig(colorKey(this.installId, from)!, colorKey(this.installId, name)!)
+      curveColors.moveConfig(configKey(this.installId, from)!, configKey(this.installId, name)!)
+      curveOrder.moveConfig(configKey(this.installId, from)!, configKey(this.installId, name)!)
       this.configName = name
       await this.refreshInfo()
     })
@@ -347,7 +352,8 @@ class Studio {
     if (!ok) return
     await this.run('Deleting', async () => {
       await api.deleteConfig(this.installId!, name)
-      curveColors.dropConfig(colorKey(this.installId, name)!)
+      curveColors.dropConfig(configKey(this.installId, name)!)
+      curveOrder.dropConfig(configKey(this.installId, name)!)
       this.clearConfig()
       await this.loadInstall()
     })
