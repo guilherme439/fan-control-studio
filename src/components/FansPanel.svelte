@@ -74,7 +74,7 @@
   }
 
   /** How many rows of dots each drag handle shows. */
-  const GRIP_ROWS = 7
+  const GRIP_ROWS = 6
 
   /** The space between two cards, as the list's CSS sets it. */
   const CARD_GAP = 8
@@ -160,7 +160,7 @@
 </script>
 
 {#snippet handle(index: number, first: boolean)}
-  <!-- Two per card, one in each side margin. Only the first takes the keyboard. -->
+  <!-- Two per card, one in each side margin. Only the first shows its dots and takes the keyboard. -->
   <button
     class="grip"
     aria-label="Move {config.Control[index].name}"
@@ -173,12 +173,14 @@
     onpointercancel={endMove}
     onkeydown={(e) => moveByKey(e, index)}
   >
-    <svg width="8" height={GRIP_ROWS * 5} viewBox="0 0 8 {GRIP_ROWS * 5}" fill="currentColor" aria-hidden="true">
-      {#each { length: GRIP_ROWS } as _, row (row)}
-        <circle cx="1.5" cy={row * 5 + 2.5} r="1.3" />
-        <circle cx="6.5" cy={row * 5 + 2.5} r="1.3" />
-      {/each}
-    </svg>
+    {#if first}
+      <svg width="8" height={GRIP_ROWS * 5} viewBox="0 0 8 {GRIP_ROWS * 5}" fill="currentColor" aria-hidden="true">
+        {#each { length: GRIP_ROWS } as _, row (row)}
+          <circle cx="1.5" cy={row * 5 + 2.5} r="1.3" />
+          <circle cx="6.5" cy={row * 5 + 2.5} r="1.3" />
+        {/each}
+      </svg>
+    {/if}
   </button>
 {/snippet}
 
@@ -379,12 +381,16 @@
     align-items: center;
     gap: 8px;
   }
-  /* The lists end under the fan's ⋮ dots rather than under the edge of their button. */
+  /* The fan's ⋮ button reaches into the right padding, above the handle there, so
+     its dots line up with the content's right edge, where the lists end. */
+  .top :global(.menu) {
+    position: relative;
+    margin-right: -12px;
+  }
   .line {
     display: flex;
     align-items: center;
     gap: 8px;
-    padding-right: 12px;
   }
   .line .label {
     width: 52px;

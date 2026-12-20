@@ -97,7 +97,7 @@ Each fan has:
 - **The switch**: whether fan-control drives it. When it is off, fan-control leaves the fan to the motherboard.
 - **Output**: which hardware fan output it is. You rarely need to change this.
 
-To reorder the fans, drag one by the dotted handle along either side edge of its card, or focus the handle and use the arrow keys. The order is saved in the configuration file.
+To reorder the fans, drag one by the dotted handle along its left edge, or by its right edge, or focus the handle and use the arrow keys. The order is saved in the configuration file.
 
 The fan outputs fan-control lists but the configuration leaves out are greyed out under **Not in this configuration**, at the bottom. Add one with its **Add** button, or with **+** above the list. Motherboards often report more fan outputs than they physically have. Leave out the ones with nothing connected.
 
