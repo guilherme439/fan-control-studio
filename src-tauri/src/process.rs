@@ -360,7 +360,6 @@ mod tests {
             }),
             config_dir: PathBuf::from("/c"),
             cache_dir: PathBuf::from("/k"),
-            version: None,
         }
     }
 

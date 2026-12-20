@@ -152,7 +152,6 @@ mod tests {
             launch: Some(vec!["C:\\fan-control\\fan-control.exe".into()]),
             config_dir: PathBuf::from("C:\\config"),
             cache_dir: PathBuf::from("C:\\cache"),
-            version: None,
         }]
     }
 

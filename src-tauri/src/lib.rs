@@ -67,7 +67,6 @@ impl Runner {
 struct Environment {
     os: &'static str,
     app_version: String,
-    tested_version: &'static str,
     installations: Vec<Installation>,
 }
 
@@ -84,7 +83,6 @@ struct InstallState {
     cache_dir_exists: bool,
     /// fan-control will load its cached copy instead of the saved file.
     has_cached_config: bool,
-    version_tested: Option<bool>,
 }
 
 #[tauri::command]
@@ -99,7 +97,6 @@ async fn get_environment(app: AppHandle, state: State<'_, AppState>, refresh: bo
     Ok(Environment {
         os: std::env::consts::OS,
         app_version: app.package_info().version.to_string(),
-        tested_version: install::TESTED_VERSION,
         installations,
     })
 }
@@ -120,7 +117,6 @@ async fn get_install_state(state: State<'_, AppState>, install_id: String) -> Re
             running: process::find_running(),
             cache_dir_exists: install.cache_dir.is_dir(),
             has_cached_config: install.cached_config().is_file(),
-            version_tested: install.version.as_deref().map(install::is_tested_version),
         })
     })
     .await

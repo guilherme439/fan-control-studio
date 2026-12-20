@@ -79,5 +79,4 @@ Unit tests cover the file format, the rules above, and the process handling that
 ## Supporting a new fan-control version
 
 1. Read what changed in fan-control's configuration format and loading rules, and follow it in `types.ts`, `config.rs`, `evaluate.ts` and `validate.ts`.
-2. Set `TESTED_VERSION` in `src-tauri/src/install.rs`; the warning banner compares against it.
-3. Add a row to the **Supported versions** table in the README.
+2. Add a row to the **Supported versions** table in the README.

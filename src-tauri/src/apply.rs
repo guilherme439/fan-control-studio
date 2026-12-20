@@ -157,7 +157,6 @@ mod tests {
             launch: launch.map(|l| l.iter().map(|s| s.to_string()).collect()),
             config_dir,
             cache_dir: root.join("cache"),
-            version: None,
         }
     }
 

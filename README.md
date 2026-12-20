@@ -25,6 +25,8 @@ A graphical editor for [fan-control](https://github.com/wiiznokes/fan-control) c
 1. Install [fan-control](https://github.com/wiiznokes/fan-control) 26.01 and run it once.
 2. Download Fan Control Studio from the [releases](../../releases): the `-setup.exe` for Windows, or the `.AppImage`, `.deb` or `.rpm` for Linux.
 
+On Linux, fan-control 26.01 stops when its window is closed, and the fans go back to the motherboard's control. Keep its window open; minimizing it is fine.
+
 On Windows it asks for administrator rights once, when it opens, for a small helper that restarts fan-control and asks it for your hardware list. The window itself runs with your normal rights.
 
 ## How it works
@@ -43,7 +45,7 @@ Fan Control Studio never reads a sensor or drives a fan; fan-control still does 
 
 ## Supported versions
 
-Each release is made and tested for one version of fan-control. With another version, it shows a warning; check the result in fan-control's own window.
+Each release is made and tested for one version of fan-control. With another version, check the result in fan-control's own window.
 
 | Fan Control Studio | fan-control |
 |---|---|

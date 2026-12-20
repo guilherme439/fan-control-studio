@@ -120,13 +120,11 @@ export interface Installation {
   launch?: string[] | null
   configDir: string
   cacheDir: string
-  version?: string | null
 }
 
 export interface Environment {
   os: string
   appVersion: string
-  testedVersion: string
   installations: Installation[]
 }
 
@@ -158,7 +156,6 @@ export interface InstallState {
   running: RunningInstance[]
   cacheDirExists: boolean
   hasCachedConfig: boolean
-  versionTested?: boolean | null
 }
 
 export interface LoadedConfig {

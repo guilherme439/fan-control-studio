@@ -54,16 +54,6 @@
     </div>
   {/if}
 
-  {#if info?.versionTested === false && install}
-    <div class="banner info">
-      <Icon name="info" />
-      <div class="text">
-        This editor was made for fan-control {studio.env?.testedVersion}; this is fan-control {install.version}. If its configuration
-        format changed, check the result in fan-control's own window.
-      </div>
-    </div>
-  {/if}
-
   {#if studio.errors.length > 0}
     <div class="banner error">
       <Icon name="error" />
