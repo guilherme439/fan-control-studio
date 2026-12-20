@@ -1,4 +1,5 @@
-use serde::{Serialize, Serializer};
+use serde::ser::SerializeStruct;
+use serde::{Deserialize, Serialize, Serializer};
 
 /// Every failure a command can report to the interface.
 ///
@@ -35,7 +36,19 @@ pub enum Error {
     /// A failure in another process (the administrator helper), as it
     /// reported it: the interface sees the same kind and message.
     #[error("{message}")]
-    Remote { kind: String, message: String },
+    Remote { kind: ErrorKind, message: String },
+}
+
+/// What the interface can tell failures apart by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ErrorKind {
+    Message,
+    Io,
+    Parse,
+    Conflict,
+    AlreadyExists,
+    ElevationCancelled,
 }
 
 impl Error {
@@ -50,26 +63,25 @@ impl Error {
         }
     }
 
-    pub fn kind(&self) -> &str {
+    pub fn kind(&self) -> ErrorKind {
         match self {
-            Error::Message(_) | Error::FanControlNotFound => "message",
-            Error::Io { .. } => "io",
-            Error::Parse { .. } => "parse",
-            Error::Conflict(_) => "conflict",
-            Error::AlreadyExists(_) => "alreadyExists",
-            Error::ElevationCancelled => "elevationCancelled",
-            Error::Remote { kind, .. } => kind,
+            Error::Message(_) | Error::FanControlNotFound => ErrorKind::Message,
+            Error::Io { .. } => ErrorKind::Io,
+            Error::Parse { .. } => ErrorKind::Parse,
+            Error::Conflict(_) => ErrorKind::Conflict,
+            Error::AlreadyExists(_) => ErrorKind::AlreadyExists,
+            Error::ElevationCancelled => ErrorKind::ElevationCancelled,
+            Error::Remote { kind, .. } => *kind,
         }
     }
 }
 
 impl Serialize for Error {
     fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
-        use serde::ser::SerializeStruct;
-        let mut s = serializer.serialize_struct("Error", 2)?;
-        s.serialize_field("kind", self.kind())?;
-        s.serialize_field("message", &self.to_string())?;
-        s.end()
+        let mut error = serializer.serialize_struct("Error", 2)?;
+        error.serialize_field("kind", &self.kind())?;
+        error.serialize_field("message", &self.to_string())?;
+        error.end()
     }
 }
 
@@ -91,6 +103,7 @@ mod tests {
             (Error::Conflict("quiet".into()), "conflict"),
             (Error::AlreadyExists("quiet".into()), "alreadyExists"),
             (Error::ElevationCancelled, "elevationCancelled"),
+            (Error::FanControlNotFound, "message"),
         ];
         for (error, kind) in cases {
             let value = json(error);
@@ -105,7 +118,7 @@ mod tests {
     fn a_failure_in_another_process_reaches_the_interface_unchanged() {
         let original = Error::Conflict("quiet".into());
         let remote = Error::Remote {
-            kind: original.kind().to_string(),
+            kind: original.kind(),
             message: original.to_string(),
         };
         assert_eq!(serde_json::to_value(&remote).unwrap(), serde_json::to_value(&original).unwrap());

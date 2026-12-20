@@ -27,7 +27,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::Mutex;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 
 use crate::config::Config;
@@ -278,14 +278,21 @@ async fn clear_cached_config(state: State<'_, AppState>) -> Result<()> {
     apply::clear_cache(&install)
 }
 
-/// Opens fan-control's configuration folder, or this editor's backups, in
-/// the file manager.
+/// A folder the interface can open in the file manager.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Folder {
+    /// fan-control's configuration folder.
+    Config,
+    /// This editor's backups.
+    Backups,
+}
+
 #[tauri::command]
-async fn open_folder(app: AppHandle, state: State<'_, AppState>, which: String) -> Result<()> {
-    let folder = match which.as_str() {
-        "config" => installation(&state)?.config_dir,
-        "backups" => backup_dir(&app)?,
-        other => return Err(Error::msg(format!("Unknown folder {other}"))),
+async fn open_folder(app: AppHandle, state: State<'_, AppState>, folder: Folder) -> Result<()> {
+    let folder = match folder {
+        Folder::Config => installation(&state)?.config_dir,
+        Folder::Backups => backup_dir(&app)?,
     };
     std::fs::create_dir_all(&folder).map_err(|e| Error::io(format!("Could not create {}", folder.display()), e))?;
     let opener = if cfg!(windows) { "explorer" } else { "xdg-open" };

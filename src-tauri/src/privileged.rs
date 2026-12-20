@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::apply::{self, ApplyOutcome};
-use crate::error::{Error, Result};
+use crate::error::{Error, ErrorKind, Result};
 use crate::install::Installation;
 use crate::process;
 
@@ -41,7 +41,7 @@ pub enum Response {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RemoteError {
-    pub kind: String,
+    pub kind: ErrorKind,
     pub message: String,
 }
 
@@ -50,7 +50,7 @@ impl Response {
         match result {
             Ok(value) => Response::Ok(value),
             Err(error) => Response::Err(RemoteError {
-                kind: error.kind().to_string(),
+                kind: error.kind(),
                 message: error.to_string(),
             }),
         }

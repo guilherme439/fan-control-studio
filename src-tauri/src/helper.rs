@@ -373,6 +373,7 @@ mod tests {
     use std::time::Instant;
 
     use super::*;
+    use crate::error::ErrorKind;
 
     fn process_of(child: std::process::Child) -> Process {
         unsafe { Process::from_raw(child.into_raw_handle() as HANDLE) }
@@ -421,7 +422,7 @@ mod tests {
             .unwrap()
             .into_result()
             .unwrap_err();
-        assert_eq!(error.kind(), "conflict", "the failure keeps its kind across the pipe");
+        assert_eq!(error.kind(), ErrorKind::Conflict, "the failure keeps its kind across the pipe");
 
         drop(window);
         assert!(helper.join().unwrap().is_ok(), "a closed pipe ends the helper cleanly");
