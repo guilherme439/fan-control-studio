@@ -34,7 +34,11 @@
 </script>
 
 <script lang="ts">
-  let { name, size = 16, stroke = 1.8 }: { name: IconName; size?: number; stroke?: number } = $props()
+  let { name, size = 16, stroke }: { name: IconName; size?: number; stroke?: number } = $props()
+
+  /** Icons drawn as dots, which need a heavier line to stand out. */
+  const DOTS: IconName[] = ['more', 'grip']
+  const width = $derived(stroke ?? (DOTS.includes(name) ? 3 : 1.8))
 </script>
 
 <svg
@@ -43,7 +47,7 @@
   viewBox="0 0 24 24"
   fill="none"
   stroke="currentColor"
-  stroke-width={stroke}
+  stroke-width={width}
   stroke-linecap="round"
   stroke-linejoin="round"
   aria-hidden="true"

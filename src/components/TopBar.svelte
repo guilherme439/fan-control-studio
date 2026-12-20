@@ -11,7 +11,7 @@
   const configMenu: MenuEntry[] = $derived([
     { label: 'New configuration…', icon: 'plus', onclick: () => studio.newConfig() },
     { label: 'Duplicate…', icon: 'copy', disabled: !studio.config, onclick: () => studio.duplicateConfig() },
-    { label: 'Rename…', disabled: !studio.config, onclick: () => studio.renameConfig() },
+    { label: 'Rename…', icon: 'edit', disabled: !studio.config, onclick: () => studio.renameConfig() },
     { label: 'Delete', icon: 'trash', danger: true, disabled: !studio.config, onclick: () => studio.deleteConfig() },
     'separator',
     { label: 'Read hardware from fan-control', icon: 'refresh', onclick: () => studio.refreshHardware() },
@@ -35,6 +35,19 @@
     <span class="logo"><Icon name="curve" size={17} stroke={2.2} /></span>
     <span class="title">Fan Control Studio</span>
   </div>
+
+  <button
+    bind:this={viewButton}
+    class="btn ghost view-button"
+    title="View options"
+    aria-label="View options"
+    aria-haspopup="dialog"
+    aria-expanded={viewOpen}
+    onclick={() => (viewOpen = !viewOpen)}
+  >
+    <Icon name="layout" />
+    <span class="view-word">View</span>
+  </button>
 
   {#if (studio.env?.installations.length ?? 0) > 1}
     <select
@@ -72,19 +85,6 @@
     {#if studio.dirty}<span class="unsaved" title="Unsaved changes">Unsaved</span>{/if}
     <Menu label="Configuration actions" items={configMenu} align="left" />
   </div>
-
-  <button
-    bind:this={viewButton}
-    class="btn ghost view-button"
-    title="View options"
-    aria-label="View options"
-    aria-haspopup="dialog"
-    aria-expanded={viewOpen}
-    onclick={() => (viewOpen = !viewOpen)}
-  >
-    <Icon name="layout" />
-    <span class="view-word">View</span>
-  </button>
 
   <div class="spacer"></div>
 
