@@ -383,7 +383,7 @@
   }
   /* A narrow ⋮ button, so the row ends close to its dots, where the lists end too. */
   .top :global(.menu > .btn.icon) {
-    width: 18px;
+    width: 12px;
   }
   .line {
     display: flex;
