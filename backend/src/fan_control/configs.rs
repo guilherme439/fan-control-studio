@@ -1,8 +1,8 @@
 //! fan-control's configuration files: one `<name>.toml` per configuration in
 //! its configuration folder, beside `settings.toml` and `hardware.toml`.
 //!
-//! Every write is atomic, keeps a backup of what it replaced, and refuses to
-//! overwrite a file that changed since it was read.
+//! Every write keeps a backup of what it replaced, and refuses to overwrite a
+//! file that changed since it was read.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::ErrorKind;
@@ -14,7 +14,7 @@ use crate::backups;
 use crate::error::{Error, Result};
 use crate::fan_control::config::Config;
 use crate::fan_control::settings;
-use crate::files::{self, modified_ms, read_if_present, write_atomically};
+use crate::files::{self, modified_ms, read_if_present};
 
 /// Files in the configuration folder that are not configurations.
 const NOT_CONFIGS: [&str; 2] = ["settings", "hardware"];
@@ -118,7 +118,7 @@ pub fn write(config_dir: &Path, backup_dir: &Path, name: &str, config: &Config, 
     }
     std::fs::create_dir_all(config_dir)
         .map_err(|error| Error::io(format!("Could not create {}", config_dir.display()), error))?;
-    write_atomically(&path, text.as_bytes())?;
+    files::write(&path, text.as_bytes())?;
     Ok(revision(text.as_bytes()))
 }
 

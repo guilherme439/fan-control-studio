@@ -10,7 +10,7 @@ use serde::Serialize;
 use toml_edit::{DocumentMut, value};
 
 use crate::error::{Error, Result};
-use crate::files::{read_text_if_present, write_atomically};
+use crate::files::{self, read_text_if_present};
 
 pub const FILE_NAME: &str = "settings.toml";
 
@@ -42,7 +42,7 @@ pub fn set_current_config(config_dir: &Path, name: &str) -> Result<()> {
     let text = read_text_if_present(&path)?.unwrap_or_default();
     let mut doc = parse(&text)?;
     doc["current_config"] = value(name);
-    write_atomically(&path, doc.to_string().as_bytes())
+    files::write(&path, doc.to_string().as_bytes())
 }
 
 fn parse(text: &str) -> Result<DocumentMut> {

@@ -74,7 +74,7 @@ Fan Control Studio's configuration types mirror fan-control's own, key for key, 
 - **Unknown keys are kept.** If a newer fan-control adds a setting, Fan Control Studio keeps it and writes it back unchanged.
 - **Values fan-control would reject are refused.** Two checks catch them: one in the editor, and one again just before writing. Without these checks, fan-control would refuse the whole file and start with no configuration.
 - **Values fan-control would quietly change get a warning,** such as a speed above 100 %. They are saved as written.
-- **Writes are atomic.** The new file replaces the old one in a single step, so fan-control never sees a half-written file.
+- **Symlinks are kept.** A configuration that is a symlink, for example into a dotfiles repository, is written through: the file it points to changes, and the link stays.
 - **Outside changes are noticed.** If the file changed since it was opened, saving asks before replacing it.
 
 ## Compatibility

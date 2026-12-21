@@ -70,7 +70,7 @@ backend/                    the backend, in Rust
       process/              finding, stopping and starting fan-control
     rights/                 the work that needs fan-control's rights, and the administrator helper on Windows
     backups.rs              copies of every configuration replaced
-    files.rs                reading files, and writing them atomically
+    files.rs                reading and writing files
   tests/helper.rs           the helper, end to end
 docs/                       this documentation
 ```
@@ -79,7 +79,7 @@ docs/                       this documentation
 
 - **fan-control decides; this draws.** Add no behavior fan-control does not have. When fan-control gains a feature, `frontend/fan-control/schema.ts` and `backend/src/fan_control/config.rs` follow it.
 - **Match fan-control's own rules.** `speeds.ts` follows fan-control's code, and its tests use fan-control's own expectations. `issues.ts` mirrors what fan-control does when it loads a file.
-- **Never lose a user's file.** Keep unknown keys, write atomically, back up, and detect changes made by other programs.
+- **Never lose a user's file.** Keep unknown keys, write through symlinks, back up, and detect changes made by other programs.
 
 ## Testing against fan-control
 
