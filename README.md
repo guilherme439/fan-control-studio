@@ -30,7 +30,7 @@ So each release is made for the configuration files of one fan-control version. 
 
 | Fan Control Studio | fan-control |
 |---|---|
-| 0.1.0 | 26.01 |
+| 0.1 | 26.01 |
 
 ## Learn more
 
