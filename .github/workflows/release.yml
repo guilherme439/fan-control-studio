@@ -1,7 +1,8 @@
 name: Release
 
 # Pushing a tag such as v0.1.0 builds the installers and attaches them to a
-# draft release, to be checked and published by hand.
+# draft release, to be checked and published by hand. The release's text is
+# release-notes/<version>.md, and the build fails without it.
 on:
   push:
     tags: ['v*']
@@ -41,12 +42,22 @@ jobs:
 
       - run: npm ci
 
+      - name: Release notes
+        id: notes
+        shell: bash
+        run: |
+          {
+            echo 'body<<END_OF_NOTES'
+            cat "release-notes/${GITHUB_REF_NAME#v}.md"
+            echo 'END_OF_NOTES'
+          } >> "$GITHUB_OUTPUT"
+
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: Fan Control Studio ${{ github.ref_name }}
-          releaseBody: See the assets below. Requires fan-control 26.01.
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: true
           prerelease: false

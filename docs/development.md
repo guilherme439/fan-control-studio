@@ -73,6 +73,7 @@ backend/                    the backend, in Rust
     files.rs                reading and writing files
   tests/helper.rs           the helper, end to end
 docs/                       this documentation
+release-notes/              the text of each release, by version
 ```
 
 ## Principles
@@ -88,6 +89,13 @@ Unit tests cover the file format, the rules above, and the process handling that
 1. A configuration saved here loads in fan-control's own window.
 2. **Apply** restarts fan-control with the new configuration, and the fans follow it.
 3. **Read hardware** lists the fan outputs and sensors fan-control's own window shows.
+
+## Releasing
+
+1. Set the new version in `package.json`, `backend/tauri.conf.json` and `backend/Cargo.toml`, and let `npm install` and `cargo build` update the lockfiles.
+2. Write the release's text in `release-notes/<version>.md`.
+3. Commit, then tag the commit `v<version>` and push the tag. The release workflow builds the installers and attaches them to a draft release with that text.
+4. Check the draft and publish it.
 
 ## Supporting a new fan-control version
 
