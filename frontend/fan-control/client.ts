@@ -2,15 +2,17 @@
 // terms, converted to and from fan-control's files on the way.
 
 import type { Hardware, StudioConfig } from '../studio/config'
-import { backend, type ApplyOutcome, type ConfigEntry, type Environment, type Folder } from './backend'
+import { backend, type ConfigEntry, type Environment, type Folder } from './backend'
 import { toFanControl, toStudio } from './convert'
 import { toHardware } from './hardware'
 
 export interface FanControlStatus {
-  /** The configuration fan-control loads when it starts. */
+  /** The configuration fan-control uses. */
   currentConfig: string | null
   /** fan-control's "Disable all controls": it drives no fan. */
   allControlsDisabled: boolean
+  /** fan-control's "Reload config on file change": it follows what is saved here. */
+  reloadsConfig: boolean
   configs: ConfigEntry[]
   hardware: Hardware | null
   /** Why the hardware list could not be read, when it could not. */
@@ -35,6 +37,7 @@ export const fanControl = {
     return {
       currentConfig: state.settings.currentConfig ?? null,
       allControlsDisabled: state.settings.inactive,
+      reloadsConfig: state.settings.reloadConfig,
       configs: state.configs,
       hardware: state.hardware ? toHardware(state.hardware) : null,
       hardwareError: state.hardwareError ?? null,
@@ -64,9 +67,9 @@ export const fanControl = {
   /** Renames a configuration, and fan-control's choice of it with it. */
   renameConfig: (from: string, to: string): Promise<void> => backend.renameConfig(from, to),
 
-  /** Makes `name` the configuration fan-control uses, restarting a running
-   * fan-control with it. A stopped one is started only with `start`. */
-  apply: (name: string, start: boolean): Promise<ApplyOutcome> => backend.applyConfig(name, start),
+  /** Makes `name` the configuration fan-control uses: now if it is running, or
+   * else when it starts. */
+  useConfig: (name: string): Promise<void> => backend.useConfig(name),
 
   start: (): Promise<void> => backend.start(),
 

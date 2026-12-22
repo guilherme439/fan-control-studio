@@ -1,5 +1,5 @@
 // The editor's state: the fan-control it works with, the configuration open,
-// its edits, and saving and applying them.
+// its edits, and saving them.
 
 import { errorMessage, isBackendError, type Environment } from '../fan-control/backend'
 import { fanControl, type FanControlStatus } from '../fan-control/client'
@@ -38,7 +38,7 @@ class Studio {
   dirty = $derived(this.config !== null && JSON.stringify(this.config) !== this.savedJson)
   issues = $derived(this.config ? findIssues(this.config, this.hardware) : [])
   errors = $derived(this.issues.filter((issue) => issue.severity === 'error'))
-  /** The configuration fan-control loads. */
+  /** The configuration fan-control uses. */
   activeConfig = $derived(this.status?.currentConfig ?? null)
   running = $derived(this.status?.running ?? false)
   isActive = $derived(this.configName !== null && this.configName === this.activeConfig)
@@ -144,9 +144,10 @@ class Studio {
     if (next !== null) this.config = JSON.parse(next)
   }
 
-  // Saving and applying
+  // Saving
 
-  /** Saves the configuration. Returns whether it is saved. */
+  /** Saves the configuration. A running fan-control that uses it reloads it.
+   * Returns whether it is saved. */
   async save(): Promise<boolean> {
     if (!this.config || !this.configName) return false
     if (this.errors.length > 0) {
@@ -182,16 +183,17 @@ class Studio {
     }
   }
 
-  /** Saves if needed, and makes fan-control use this configuration now. */
-  async apply(): Promise<void> {
+  /** Saves if needed, and makes fan-control use this configuration. */
+  async useConfig(): Promise<void> {
     if (!this.configName) return
     if (this.dirty && !(await this.save())) return
+    if (this.isActive) return
     const name = this.configName
-    await this.run(this.running ? 'Restarting fan-control' : 'Applying', async () => {
-      const outcome = await fanControl.apply(name, false)
+    await this.run('Changing the configuration', async () => {
+      await fanControl.useConfig(name)
       await this.refreshStatus()
-      if (outcome.started) {
-        toasts.show('success', `fan-control restarted with "${name}".`)
+      if (this.running) {
+        if (this.status?.reloadsConfig) toasts.show('success', `fan-control now uses "${name}".`)
         return
       }
       const startNow = { label: 'Start it now', run: () => void this.startFanControl() }

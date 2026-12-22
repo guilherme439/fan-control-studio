@@ -227,7 +227,7 @@ mod tests {
     }
 
     #[test]
-    fn describes_an_installation_the_way_the_interface_and_apply_rely_on() {
+    fn describes_an_installation_the_way_the_interface_relies_on() {
         let root = tempfile::tempdir().unwrap();
         let cache = root.path().join("cache");
         let installation = Installation {
@@ -253,7 +253,6 @@ mod tests {
             pid: 1,
             cmd: cmd.iter().map(|arg| arg.to_string()).collect(),
             exe: exe.map(str::to_string),
-            service: None,
         };
 
         let found = running(&[instance(Some("/opt/fan-control/fan-control"), &["./fan-control", "--cli"])]).unwrap();

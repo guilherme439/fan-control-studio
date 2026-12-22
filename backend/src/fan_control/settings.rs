@@ -1,7 +1,7 @@
-//! fan-control's `settings.toml`: which configuration it loads, and whether
-//! it is set to leave every fan alone.
+//! fan-control's `settings.toml`: which configuration it loads, whether it is
+//! set to leave every fan alone, and whether it follows changes to its files.
 //!
-//! This editor reads two keys and writes one, `current_config`, editing the
+//! This editor reads three keys and writes one, `current_config`, editing the
 //! file in place so every other setting stays as fan-control wrote it.
 
 use std::path::Path;
@@ -14,13 +14,25 @@ use crate::files::{self, read_text_if_present};
 
 pub const FILE_NAME: &str = "settings.toml";
 
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
     /// The configuration fan-control loads at startup.
     pub current_config: Option<String>,
     /// fan-control's "Disable all controls": it drives no fan at all.
     pub inactive: bool,
+    /// fan-control's "Reload config on file change".
+    pub reload_config: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            current_config: None,
+            inactive: false,
+            reload_config: true,
+        }
+    }
 }
 
 /// The settings, or fan-control's defaults when it has not written any.
@@ -33,6 +45,7 @@ pub fn read(config_dir: &Path) -> Result<Settings> {
     Ok(Settings {
         current_config: doc.get("current_config").and_then(|value| value.as_str()).map(str::to_string),
         inactive: doc.get("inactive").and_then(|value| value.as_bool()).unwrap_or(false),
+        reload_config: doc.get("reload_config").and_then(|value| value.as_bool()).unwrap_or(true),
     })
 }
 
@@ -71,6 +84,10 @@ start_minimized = true
         let settings = read(dir.path()).unwrap();
         assert_eq!(settings.current_config.as_deref(), Some("my config"));
         assert!(!settings.inactive);
+        assert!(settings.reload_config, "on unless turned off");
+
+        std::fs::write(dir.path().join(FILE_NAME), "reload_config = false").unwrap();
+        assert!(!read(dir.path()).unwrap().reload_config);
     }
 
     #[test]

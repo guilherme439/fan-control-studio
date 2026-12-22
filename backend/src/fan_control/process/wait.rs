@@ -89,10 +89,9 @@ impl BackgroundOutput {
 
 #[cfg(test)]
 mod tests {
-    use sysinfo::Pid;
+    use sysinfo::{Pid, ProcessesToUpdate, System};
 
     use super::*;
-    use crate::fan_control::process::stop::wait_until_gone;
 
     /// A harmless stand-in for fan-control: a shell running `script`, with
     /// its error output piped as `run_and_wait` pipes fan-control's.
@@ -147,7 +146,9 @@ mod tests {
         let error = wait_for(child, Duration::from_millis(300)).unwrap_err().to_string();
         assert!(error.contains("did not finish"), "{error}");
         assert!(started.elapsed() < Duration::from_secs(10));
-        assert!(wait_until_gone(&[pid], Duration::from_secs(5)), "it is stopped, not left running");
+        let mut system = System::new().unwrap();
+        system.refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
+        assert!(system.process(pid).is_none(), "it is stopped, not left running");
     }
 
     #[test]

@@ -1,5 +1,5 @@
-//! Running the work that needs fan-control's rights: starting it, stopping
-//! it, and asking it for the hardware list.
+//! Running the work that needs fan-control's rights: starting it, and asking
+//! it for the hardware list.
 //!
 //! On an administrator's account on Windows, fan-control runs as
 //! administrator and this editor does not, so the work goes to the

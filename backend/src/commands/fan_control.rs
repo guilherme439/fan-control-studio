@@ -8,11 +8,11 @@ use tauri::{AppHandle, State, WebviewWindow};
 use super::{blocking, installation};
 use crate::AppState;
 use crate::error::{Error, Result};
-use crate::fan_control::apply::{self, ApplyOutcome};
 use crate::fan_control::configs::{self, ConfigEntry};
 use crate::fan_control::hardware::{self, HardwareList};
 use crate::fan_control::install::{self, Installation};
 use crate::fan_control::process;
+use crate::fan_control::selection;
 use crate::fan_control::settings::{self, Settings};
 use crate::rights::Privileged;
 use crate::rights::request::Request;
@@ -79,16 +79,9 @@ pub async fn get_fan_control_state(state: State<'_, AppState>) -> Result<FanCont
 }
 
 #[tauri::command]
-pub async fn apply_config(
-    window: WebviewWindow,
-    state: State<'_, AppState>,
-    name: String,
-    start: bool,
-) -> Result<ApplyOutcome> {
-    let privileged = Privileged::new(&state, &window);
-    let outcome = blocking(move || privileged.run(Request::Apply { config: name, start })).await?;
-    serde_json::from_value(outcome)
-        .map_err(|error| Error::msg(format!("Could not read the result of applying: {error}")))
+pub async fn use_config(state: State<'_, AppState>, name: String) -> Result<()> {
+    let install = installation(&state)?;
+    blocking(move || selection::use_config(&install, &name)).await
 }
 
 #[tauri::command]
@@ -141,5 +134,5 @@ pub async fn create_cache_dir(state: State<'_, AppState>) -> Result<()> {
 #[tauri::command]
 pub async fn clear_cached_config(state: State<'_, AppState>) -> Result<()> {
     let install = installation(&state)?;
-    apply::clear_cached_config(&install)
+    selection::clear_cached_config(&install)
 }

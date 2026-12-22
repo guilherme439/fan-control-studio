@@ -31,15 +31,31 @@
     </div>
   {/if}
 
+  {#if status?.running && !status.reloadsConfig}
+    <div class="banner warn">
+      <Icon name="warning" />
+      <div class="text">
+        <strong>fan-control's “Reload config on file change” is off.</strong> It does not notice what you save here until it
+        restarts. Turn it on in fan-control's settings.
+      </div>
+    </div>
+  {/if}
+
   {#if status?.hasCachedConfig}
     <div class="banner warn">
       <Icon name="warning" />
       <div class="text">
         <strong>fan-control kept unsaved changes from its own window.</strong>
-        When it starts, it uses those instead of the saved{status.currentConfig ? ` “${status.currentConfig}”` : ' configuration'}.
-        Applying a configuration here discards them.
+        {#if status.running}
+          It started with those, and keeps them over what you save here until you save them there, or select the configuration
+          there again.
+        {:else}
+          When it starts, it uses those instead of the saved{status.currentConfig ? ` “${status.currentConfig}”` : ' configuration'}.
+        {/if}
       </div>
-      <button class="btn small" onclick={() => studio.clearCachedConfig()}>Discard them</button>
+      {#if !status.running}
+        <button class="btn small" onclick={() => studio.clearCachedConfig()}>Discard them</button>
+      {/if}
     </div>
   {/if}
 

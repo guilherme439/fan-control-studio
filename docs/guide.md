@@ -1,6 +1,6 @@
 # Using Fan Control Studio
 
-Fan Control Studio edits the configurations of [fan-control](https://github.com/wiiznokes/fan-control). This guide covers the window, editing curves, and applying the result. For what happens behind the scenes, see [How it works](how-it-works.md).
+Fan Control Studio edits the configurations of [fan-control](https://github.com/wiiznokes/fan-control). This guide covers the window, editing curves, and saving the result. For what happens behind the scenes, see [How it works](how-it-works.md).
 
 - [First start](#first-start)
 - [The window](#the-window)
@@ -8,7 +8,7 @@ Fan Control Studio edits the configurations of [fan-control](https://github.com/
 - [Curve types](#curve-types)
 - [Temperatures](#temperatures)
 - [Fans](#fans)
-- [Saving and applying](#saving-and-applying)
+- [Saving](#saving)
 - [Configurations](#configurations)
 - [Using the same curves on Windows and Linux](#using-the-same-curves-on-windows-and-linux)
 - [Warnings](#warnings)
@@ -35,7 +35,7 @@ The window has two tabs.
 
 **Temperatures & Sensors** lists every sensor fan-control knows and the combined temperatures you made, for renaming and organizing them. See [Temperatures](#temperatures).
 
-The **top bar** shows the configuration you are editing, whether fan-control is running, view options, undo and redo, **Save**, and **Apply**.
+The **top bar** shows the configuration you are editing, whether fan-control is running, view options, undo and redo, and **Save**.
 
 **View options** (the four squares in the top bar) sets the size of the curve cards: S, M, L or XL. Cards keep that size whatever the size of the window; a wider window fits more of them. The choice is kept for next time.
 
@@ -103,21 +103,19 @@ To reorder the fans, drag one by the dotted handle along its left edge, or by it
 
 The fan outputs fan-control lists but the configuration leaves out are greyed out under **Not in this configuration**, at the bottom. Add one with its **Add** button, or with **+** above the list. Motherboards often report more fan outputs than they physically have. Leave out the ones with nothing connected.
 
-## Saving and applying
+## Saving
 
-fan-control reads its configuration only when it starts. So there are two steps:
-
-- **Save** writes the configuration file. fan-control keeps running the old version until it restarts.
-- **Apply** saves, then restarts fan-control with this configuration. For a configuration fan-control is not using yet, the button says **Use this configuration**.
+- **Save** writes the configuration file. If fan-control uses this configuration, the fans follow the changes a moment later.
+- **Use this configuration** appears when fan-control uses another one. It saves, then makes fan-control switch to this one.
 
 | Shortcut | Action |
 |---|---|
 | <kbd>Ctrl</kbd>+<kbd>S</kbd> | Save |
-| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> | Apply |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> | Use this configuration |
 | <kbd>Ctrl</kbd>+<kbd>Z</kbd> | Undo |
 | <kbd>Ctrl</kbd>+<kbd>Y</kbd> or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> | Redo |
 
-If fan-control is not running, Apply makes the configuration the one fan-control loads next time, and offers to start fan-control.
+If fan-control is not running, **Use this configuration** makes it the one fan-control loads next time, and offers to start fan-control.
 
 Before every save, Fan Control Studio keeps a copy of the file it replaces: the last 20 versions of each configuration. Open the folder from the **⋮** menu next to the configuration name.
 
@@ -131,7 +129,7 @@ The **⋮** menu next to the configuration name can:
 - **Delete**: a backup is kept.
 - **Read hardware from fan-control**: lists your fans and sensors again, as happens each time the window opens.
 
-In the configuration list, **in use** marks the one fan-control loads.
+In the configuration list, **in use** marks the one fan-control uses.
 
 These are the same configurations fan-control's own window shows, and either app can edit them. If a file changes outside Fan Control Studio while you edit it, saving asks whether to replace it or keep the other version.
 
@@ -159,15 +157,16 @@ Banners at the top cover fan-control itself:
 | Banner | Meaning |
 |---|---|
 | **Disable all controls is on** | fan-control's own setting that makes it drive no fan. Turn it off in fan-control. |
-| **fan-control kept unsaved changes from its own window** | fan-control saved unsaved edits from its own window when it closed, and will load those instead of your file. Apply, or **Discard them**, puts your file back in charge. |
+| **Reload config on file change is off** | fan-control does not notice what you save here until it restarts. Turn the setting on in fan-control. |
+| **fan-control kept unsaved changes from its own window** | fan-control saved unsaved edits from its own window when it closed, and loads those instead of your file. If it is not running, **Discard them** puts your file back in charge. If it is running, save them in its window, or select the configuration there again to drop them. |
 | **fan-control may not start** | fan-control 26.01 on Windows does not start without its cache folder. **Create the folder** fixes it. |
 
 ## Troubleshooting
 
-**Windows asks for administrator permission when Fan Control Studio opens.** That starts a small helper that can restart fan-control, which runs as administrator. The window itself runs with your normal rights. If you decline, the first **Apply**, **Start** or **Read hardware** asks again. See [Administrator rights on Windows](how-it-works.md#administrator-rights-on-windows).
+**Windows asks for administrator permission when Fan Control Studio opens.** That starts a small helper that can start fan-control, which runs as administrator. The window itself runs with your normal rights. If you decline, the first **Start** or **Read hardware** asks again. See [Administrator rights on Windows](how-it-works.md#administrator-rights-on-windows).
 
 **Read hardware does nothing, or fails.** On Windows, fan-control needs the PawnIO driver and the .NET 10 runtime to see motherboard fans. Install them as fan-control's README describes. Without them, only the CPU and GPU show up.
 
-**fan-control did not pick up my changes.** Use **Apply** rather than **Save**. If fan-control's own window was open with unsaved edits, those may win; see the banner above.
+**fan-control did not pick up my changes.** Check that **Reload config on file change** is on in fan-control's settings, and that the configuration is marked **in use** here. If fan-control's own window has unsaved edits, it keeps those: save them there, or select the configuration there again to drop them.
 
 **A fan does not respond.** In the motherboard's BIOS, set that fan header to PWM or DC mode rather than a preset profile, so the BIOS does not take it back.

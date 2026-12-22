@@ -19,15 +19,7 @@
     { label: 'Open the backups folder', icon: 'folder', onclick: () => studio.openFolder('backups') },
   ])
 
-  /** What the main button does, said plainly. */
-  const applyLabel = $derived(
-    studio.isActive ? (studio.dirty ? 'Save & Apply' : 'Apply') : studio.dirty ? 'Save & Use' : 'Use this configuration',
-  )
-  const applyHint = $derived(
-    studio.running
-      ? 'Saves, and restarts fan-control with this configuration'
-      : 'Saves, and makes this the configuration fan-control loads when it starts',
-  )
+  const saveHint = $derived(studio.isActive ? 'Save (Ctrl+S). fan-control uses the changes right away' : 'Save (Ctrl+S)')
 </script>
 
 <header class="bar">
@@ -98,13 +90,20 @@
     <button class="btn icon ghost" title="Redo (Ctrl+Y)" aria-label="Redo" disabled={studio.history.future.length === 0} onclick={() => studio.redo()}>
       <Icon name="redo" />
     </button>
-    <button class="btn" title="Save (Ctrl+S)" disabled={!studio.dirty || !!studio.busy} onclick={() => studio.save()}>
+    <button class="btn" class:primary={studio.isActive} title={saveHint} disabled={!studio.dirty || !!studio.busy} onclick={() => studio.save()}>
       <Icon name="save" size={15} /> Save
     </button>
-    <button class="btn primary" title={applyHint} disabled={!studio.config || !!studio.busy || studio.errors.length > 0} onclick={() => studio.apply()}>
-      <Icon name="check" size={15} />
-      {applyLabel}
-    </button>
+    {#if studio.config && !studio.isActive}
+      <button
+        class="btn primary"
+        title="Makes fan-control use this configuration (Ctrl+Shift+S)"
+        disabled={!!studio.busy || studio.errors.length > 0}
+        onclick={() => studio.useConfig()}
+      >
+        <Icon name="check" size={15} />
+        {studio.dirty ? 'Save & Use' : 'Use this configuration'}
+      </button>
+    {/if}
   </div>
 </header>
 

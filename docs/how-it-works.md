@@ -1,6 +1,6 @@
 # How it works with fan-control
 
-Fan Control Studio is a different window onto fan-control's own configuration. fan-control reads the sensors, computes every curve and drives every fan. Fan Control Studio reads and writes the files fan-control reads, and starts and stops fan-control. It never touches the hardware itself.
+Fan Control Studio is a different window onto fan-control's own configuration. fan-control reads the sensors, computes every curve and drives every fan. Fan Control Studio reads and writes the files fan-control reads, and can start fan-control. It never touches the hardware itself.
 
 ## Where fan-control keeps its files
 
@@ -20,7 +20,7 @@ In the configuration folder:
 | `settings.toml` | fan-control's settings, including `current_config`, the configuration it loads | Reads it; writes only `current_config`, and leaves the rest of the file as it was |
 | `hardware.toml` | The hardware fan-control lists with `--write-hardware` | Reads it |
 
-In the cache folder, `cached_config.toml` is fan-control's copy of unsaved changes from its own window, written when that window closes. Fan Control Studio deletes it when it applies a configuration, for the reason below.
+In the cache folder, `cached_config.toml` is fan-control's copy of unsaved changes from its own window, written when that window closes. Fan Control Studio deletes it when it changes the configuration in use, for the reason below.
 
 Backups go to Fan Control Studio's own data folder, never into fan-control's.
 
@@ -40,32 +40,32 @@ Fan Control Studio needs to know which fan outputs and sensors exist, and what f
 
 It does this once when the window opens, and again on **Read hardware**. On Windows, the run at launch is skipped when the administrator prompt was declined, so declining never brings a second prompt right away.
 
-## Applying a configuration
+## Changing what fan-control runs
 
-fan-control reads its configuration once, when it starts, and has no way to reload it. So **Apply** does this, in this order:
+A running fan-control watches its files, as long as its setting **Reload config on file change** is on. So Fan Control Studio only writes files, and never stops fan-control:
 
-1. **Stop fan-control**, without asking it to quit. When fan-control quits normally, it compares its configuration in memory with the saved file. If they differ, which after an edit here they do, it writes its in-memory version to `cached_config.toml`. That cache takes priority over the saved file at the next start, so your edit would be ignored.
-2. **Set `current_config`** in `settings.toml` to the configuration being applied.
-3. **Delete `cached_config.toml`**, so the saved file is what loads.
-4. **Start fan-control again, the way it was started.** It uses the same program and the same arguments, so `--cli` stays `--cli`. A `-c` argument is pointed at the new configuration. A fan-control run by a systemd service is restarted with `systemctl` instead.
+- **Save** writes the configuration. If it is the one in use, fan-control reloads it at its next update, 1.5 seconds later by default.
+- **Use this configuration** sets `current_config` in `settings.toml`, and fan-control switches to it in the same way. It also deletes `cached_config.toml`, which would take priority over the saved file at the next start.
 
-When fan-control stops, the fans it drove are handed back. On Windows, fan-control's hardware helper returns them to the motherboard. On Linux, fan-control has no shutdown handler, so they stay at their last speed for the moment it takes to restart.
+**Unsaved edits in fan-control's own window win.** While it has some, it does not reload the file. Switching to another configuration drops them, as it does in its own window.
+
+When fan-control is not running, it loads the files at its next start.
 
 ## Administrator rights on Windows
 
-fan-control runs as administrator, because it needs those rights to reach the motherboard's fan controller. So stopping it, starting it and asking it for the hardware list need the same rights.
+fan-control runs as administrator, because it needs those rights to reach the motherboard's fan controller. So starting it and asking it for the hardware list need the same rights.
 
 Fan Control Studio's window does not run as administrator. Windows keeps an administrator's window apart from your other programs: keys typed into it never reach them, so Print Screen would not open the Snipping Tool, and files could not be dragged into it from Explorer. Instead:
 
 - **When the window opens, it starts a helper** with administrator rights. This is the one permission prompt. The helper is the same program, started without a window.
-- **The helper does three things only:** apply a configuration, start fan-control, and read the hardware list. Everything else, such as editing and saving configurations, happens in the window with your own rights.
+- **The helper does two things only:** start fan-control, and read the hardware list. Everything else, such as saving configurations and choosing the one in use, happens in the window with your own rights.
 - **The two talk over a private channel** (a named pipe). Only your account can open it, only from this computer, and only one program at a time. The window accepts only the helper it started, and the helper serves only the window that started it.
 - **The helper never runs a command it is sent.** A request says what to do; the helper finds fan-control's program itself.
 - **The helper ends when the window closes.** fan-control keeps running.
 
 If you decline the prompt, the window still opens; the first action that needs the helper asks again. On a standard (non-administrator) account, fan-control runs with your own rights, so there is no helper and no prompt.
 
-On Linux, fan-control runs as the user, and Fan Control Studio needs no extra rights. The exception is a fan-control run as a system service: restarting that asks for a password through `pkexec`.
+On Linux, fan-control runs as the user, and Fan Control Studio needs no extra rights.
 
 ## Keeping files valid
 
@@ -79,4 +79,4 @@ Fan Control Studio's configuration types mirror fan-control's own, key for key, 
 
 ## Compatibility
 
-Fan Control Studio is written against fan-control 26.01's configuration format. fan-control's configuration files carry no version number, so nothing checks that the two match: with another version of fan-control, check the result in fan-control's own window.
+Fan Control Studio is written against fan-control 26.01's configuration format, and needs a later version that has **Reload config on file change**: 26.01 itself only reads its files when it starts. fan-control's configuration files carry no version number, so nothing checks that the two match: with another version of fan-control, check the result in fan-control's own window.

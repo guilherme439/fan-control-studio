@@ -24,7 +24,7 @@ export interface ConfigEntry {
 }
 
 export interface FanControlState {
-  settings: { currentConfig?: string | null; inactive: boolean }
+  settings: { currentConfig?: string | null; inactive: boolean; reloadConfig: boolean }
   configs: ConfigEntry[]
   hardware?: HardwareList | null
   hardwareError?: string | null
@@ -37,11 +37,6 @@ export interface LoadedConfig {
   name: string
   config: Config
   revision: string
-}
-
-export interface ApplyOutcome {
-  wasRunning: boolean
-  started: boolean
 }
 
 export type Folder = 'config' | 'backups'
@@ -72,7 +67,7 @@ export const backend = {
   createConfig: (name: string, config: Config) => invoke<string>('create_config', { name, config }),
   deleteConfig: (name: string) => invoke<void>('delete_config', { name }),
   renameConfig: (from: string, to: string) => invoke<void>('rename_config', { from, to }),
-  applyConfig: (name: string, start: boolean) => invoke<ApplyOutcome>('apply_config', { name, start }),
+  useConfig: (name: string) => invoke<void>('use_config', { name }),
   start: () => invoke<void>('start_fan_control'),
   refreshHardware: () => invoke<HardwareList>('refresh_hardware'),
   refreshHardwareAtLaunch: () => invoke<HardwareList | null>('refresh_hardware_at_launch'),

@@ -55,7 +55,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::fan_control::get_environment,
             commands::fan_control::get_fan_control_state,
-            commands::fan_control::apply_config,
+            commands::fan_control::use_config,
             commands::fan_control::start_fan_control,
             commands::fan_control::refresh_hardware,
             commands::fan_control::refresh_hardware_at_launch,

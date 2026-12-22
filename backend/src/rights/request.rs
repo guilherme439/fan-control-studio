@@ -7,7 +7,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::error::{Error, ErrorKind, Result};
-use crate::fan_control::apply::{self, ApplyOutcome};
 use crate::fan_control::install::Installation;
 use crate::fan_control::process;
 
@@ -18,8 +17,6 @@ use crate::fan_control::process;
 pub enum Request {
     /// Nothing: whether whoever performs requests is there to answer.
     Ping,
-    /// Makes `config` the configuration fan-control uses ([`apply::apply`]).
-    Apply { config: String, start: bool },
     /// Starts fan-control.
     Start,
     /// Has fan-control write its hardware list.
@@ -65,7 +62,6 @@ const WRITE_HARDWARE_TIMEOUT: Duration = Duration::from_secs(90);
 
 /// What performing a request does to programs. Tests stand in for them.
 pub trait Operations {
-    fn apply(&self, install: &Installation, config: &str, start: bool) -> Result<ApplyOutcome>;
     fn start(&self, install: &Installation) -> Result<()>;
     fn write_hardware(&self, install: &Installation) -> Result<()>;
 }
@@ -74,10 +70,6 @@ pub trait Operations {
 pub struct System;
 
 impl Operations for System {
-    fn apply(&self, install: &Installation, config: &str, start: bool) -> Result<ApplyOutcome> {
-        apply::apply(install, config, start)
-    }
-
     fn start(&self, install: &Installation) -> Result<()> {
         process::spawn_detached(&install.launch)
     }
@@ -97,11 +89,6 @@ pub fn perform(
     let installation = || find().ok_or(Error::FanControlNotFound);
     match request {
         Request::Ping => Ok(Value::Null),
-        Request::Apply { config, start } => {
-            let outcome = operations.apply(&installation()?, config, *start)?;
-            serde_json::to_value(outcome)
-                .map_err(|error| Error::msg(format!("Could not encode the result: {error}")))
-        }
         Request::Start => operations.start(&installation()?).map(|()| Value::Null),
         Request::WriteHardware => operations.write_hardware(&installation()?).map(|()| Value::Null),
     }
@@ -121,10 +108,6 @@ mod tests {
     }
 
     impl Operations for Recorder {
-        fn apply(&self, install: &Installation, config: &str, start: bool) -> Result<ApplyOutcome> {
-            self.calls.borrow_mut().push(format!("apply {:?} {config} {start}", install.kind));
-            Ok(ApplyOutcome { was_running: true, started: true })
-        }
         fn start(&self, install: &Installation) -> Result<()> {
             self.calls.borrow_mut().push(format!("start {:?}", install.kind));
             Ok(())
@@ -148,10 +131,6 @@ mod tests {
     fn requests_travel_as_small_json_objects() {
         let cases = [
             (Request::Ping, serde_json::json!({ "op": "ping" })),
-            (
-                Request::Apply { config: "my config".into(), start: true },
-                serde_json::json!({ "op": "apply", "config": "my config", "start": true }),
-            ),
             (Request::Start, serde_json::json!({ "op": "start" })),
             (Request::WriteHardware, serde_json::json!({ "op": "writeHardware" })),
         ];
@@ -165,7 +144,7 @@ mod tests {
     fn refuses_requests_it_does_not_know() {
         for unknown in [
             serde_json::json!({ "op": "run", "command": ["cmd.exe"] }),
-            serde_json::json!({ "op": "apply", "start": true }),
+            serde_json::json!({ "op": "apply", "config": "quiet", "start": true }),
             serde_json::json!({ "config": "quiet" }),
         ] {
             assert!(serde_json::from_value::<Request>(unknown.clone()).is_err(), "{unknown}");
@@ -190,15 +169,12 @@ mod tests {
     fn performs_each_request_on_the_fan_control_it_finds() {
         let recorder = Recorder::default();
 
-        let apply = Request::Apply { config: "quiet".into(), start: false };
-        let outcome = perform(&apply, windows_installation, &recorder).unwrap();
-        assert_eq!(outcome, serde_json::json!({ "wasRunning": true, "started": true }));
         assert_eq!(perform(&Request::Start, windows_installation, &recorder).unwrap(), Value::Null);
         let error = perform(&Request::WriteHardware, windows_installation, &recorder).unwrap_err();
         assert_eq!(error.to_string(), "no driver", "a failure comes back as it happened");
         assert_eq!(perform(&Request::Ping, windows_installation, &recorder).unwrap(), Value::Null);
 
-        assert_eq!(*recorder.calls.borrow(), ["apply Windows quiet false", "start Windows", "write-hardware Windows"]);
+        assert_eq!(*recorder.calls.borrow(), ["start Windows", "write-hardware Windows"]);
     }
 
     #[test]

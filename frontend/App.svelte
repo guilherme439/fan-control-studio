@@ -56,7 +56,7 @@
     const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement
     if (key === 's') {
       e.preventDefault()
-      if (e.shiftKey) void studio.apply()
+      if (e.shiftKey) void studio.useConfig()
       else if (studio.dirty) void studio.save()
     } else if (!typing && key === 'z' && !e.shiftKey) {
       e.preventDefault()

@@ -52,7 +52,7 @@ frontend/                   the interface
     names.ts                names, and the links they make
     fans.ts, curves.ts, temperatures.ts, hardware.ts
                             operations on each kind of item
-    studio.svelte.ts        the editor's state: open configuration, saving, applying
+    studio.svelte.ts        the editor's state: open configuration, saving
     history.svelte.ts       undo and redo
     dialogs.svelte.ts, toasts.svelte.ts
                             questions and messages
@@ -66,8 +66,8 @@ backend/                    the backend, in Rust
   src/
     lib.rs                  the app's state and the commands it offers
     commands/               the commands the interface calls
-    fan_control/            fan-control's files, finding it, running it, applying a configuration
-      process/              finding, stopping and starting fan-control
+    fan_control/            fan-control's files, finding it, running it, choosing its configuration
+      process/              finding and starting fan-control
     rights/                 the work that needs fan-control's rights, and the administrator helper on Windows
     backups.rs              copies of every configuration replaced
     files.rs                reading and writing files
@@ -87,7 +87,7 @@ release-notes/              the text of each release, by version
 Unit tests cover the file format, the rules above, and the process handling that can be tested without fan-control. Before a release, also check by hand on each platform:
 
 1. A configuration saved here loads in fan-control's own window.
-2. **Apply** restarts fan-control with the new configuration, and the fans follow it.
+2. **Save** changes what a running fan-control does, and **Use this configuration** makes it switch.
 3. **Read hardware** lists the fan outputs and sensors fan-control's own window shows.
 
 ## Releasing

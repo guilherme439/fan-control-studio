@@ -14,7 +14,7 @@ const fanControl = vi.hoisted(() => ({
   createConfig: vi.fn(),
   deleteConfig: vi.fn(),
   renameConfig: vi.fn(),
-  apply: vi.fn(),
+  useConfig: vi.fn(),
   start: vi.fn(),
   readHardware: vi.fn(),
   readHardwareAtLaunch: vi.fn(),
@@ -58,6 +58,7 @@ function fanControlStatus(): FanControlStatus {
   return {
     currentConfig: 'Quiet',
     allControlsDisabled: false,
+    reloadsConfig: true,
     configs: Object.keys(disk).map((name) => ({ name })),
     hardware: null,
     hardwareError: null,
@@ -477,33 +478,55 @@ describe('managing configurations', () => {
   })
 })
 
-describe('applying', () => {
-  beforeEach(() => open())
-
-  it('saves unsaved changes first, then restarts fan-control with them', async () => {
-    status.running = true
-    fanControl.apply.mockResolvedValue({ wasRunning: true, started: true })
-    setSpeed(25)
-
-    await studio.apply()
-
-    expect(fanControl.saveConfig.mock.invocationCallOrder[0]).toBeLessThan(fanControl.apply.mock.invocationCallOrder[0])
-    expect(fanControl.apply).toHaveBeenCalledWith('Quiet', false)
-    expect(toasts.list.at(-1)).toMatchObject({ tone: 'success', message: 'fan-control restarted with "Quiet".' })
+describe('choosing the configuration fan-control uses', () => {
+  beforeEach(async () => {
+    await open()
+    await studio.switchConfig('Loud')
+    fanControl.useConfig.mockImplementation(async (name: string) => {
+      status = { ...status, currentConfig: name }
+    })
   })
 
-  it('does not apply when saving fails', async () => {
+  it('saves unsaved changes first', async () => {
+    status.running = true
+    setSpeed(25)
+
+    await studio.useConfig()
+
+    expect(fanControl.saveConfig.mock.invocationCallOrder[0]).toBeLessThan(fanControl.useConfig.mock.invocationCallOrder[0])
+    expect(fanControl.useConfig).toHaveBeenCalledWith('Loud')
+    expect(studio.isActive).toBe(true)
+    expect(toasts.list.at(-1)).toMatchObject({ tone: 'success', message: 'fan-control now uses "Loud".' })
+  })
+
+  it('stays on the other one when saving fails', async () => {
     studio.edit(addSecondCpu)
 
-    await studio.apply()
+    await studio.useConfig()
 
-    expect(fanControl.apply).not.toHaveBeenCalled()
+    expect(fanControl.useConfig).not.toHaveBeenCalled()
+  })
+
+  it('only saves when fan-control uses it already', async () => {
+    await studio.switchConfig('Quiet')
+    setSpeed(25)
+
+    await studio.useConfig()
+
+    expect(fanControl.saveConfig).toHaveBeenCalled()
+    expect(fanControl.useConfig).not.toHaveBeenCalled()
+  })
+
+  it('does not claim a change fan-control is set not to notice', async () => {
+    status = { ...status, running: true, reloadsConfig: false }
+
+    await studio.useConfig()
+
+    expect(toasts.list).toEqual([])
   })
 
   it('offers to start fan-control when it was not running', async () => {
-    fanControl.apply.mockResolvedValue({ wasRunning: false, started: false })
-
-    await studio.apply()
+    await studio.useConfig()
 
     expect(fanControl.saveConfig).not.toHaveBeenCalled()
     expect(toasts.list.at(-1)).toMatchObject({ tone: 'info', action: { label: 'Start it now' } })
